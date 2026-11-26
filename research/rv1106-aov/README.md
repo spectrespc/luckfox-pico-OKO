@@ -686,9 +686,11 @@ aov.dts`) добавлено `oko,aov-alwayson`; это только объяв�
 не гасит домены. Последовательность:
 
 1. `clock_suspend()` — вендорский all-on набор гейтов (в этой SoC
-   `CLK_GATE_SET_TO_DISABLE`: 0 = такт включён), чтобы MCU-ISP имел такты;
-   `clock_resume()` восстанавливает состояние AP **после** того, как MCU
-   припарковался.
+   `CLK_GATE_SET_TO_DISABLE`: 0 = такт включён), чтобы MCU-ISP имел такты.
+   `clock_resume()` в alwayson-ветке **не вызывается**: raw-запись
+   сохранённых гейтов обходит clock framework и гасит родительские такты
+   SFC/SDMMC под резюмящимися драйверами (это и был KI-071, см. A4). Нормальный
+   mem-путь восстанавливает часы как раньше.
 2. `hpmcu_start_alwayson()`: SFTRST/boot-адрес — только на первом arm;
    повторные входы лишь включают SPI 33 в GIC и снимают reset.
 3. Ожидание `CMD_MCU_ALWAYSON_READY` (1 с); чужой вендорский MCU даёт
@@ -696,7 +698,9 @@ aov.dts`) добавлено `oko,aov-alwayson`; это только объяв�
 4. A2B `CMD_AP_ALWAYSON_ENTER`, затем `cpu_do_idle()` — WFI без PMU FSM.
 5. Пробуждение: сначала читается `B2A_STATUS`/`B2A_CMD` (`CMD_AP_RESUME` →
    `alwayson_motion`, иначе `alwayson_heartbeat`), затем A2B
-   `CMD_AP_ALWAYSON_EXIT`, ожидание READY (bring-up 2026-11-26: до 10 с, потому что `stop_stream()`/`stop_ae()` на MCU занимает >3 с) и `clock_resume()`.
+   `CMD_AP_ALWAYSON_EXIT`, ожидание READY (bring-up 2026-11-26: до 10 с,
+   потому что `stop_stream()`/`stop_ae()` на MCU занимает >3 с) и маркер
+   `-ao-keep-clocks-`; `clock_resume()` пропускается (all-on остаётся).
 
 WFI-wake — mailbox SPI 33 через `gic_irq_en()` (как в вендорском
 `hpmcu_start`); `enable_irq_wake()` не используется, потому что у SPI 33 нет
@@ -765,11 +769,23 @@ enter`, `-ao-ready-`, баннер MCU, `-ao-wfi-`). Первый прогон �
 и MCU-контур стартует.
 
 **Что не подтвердилось.** `stop_stream()`/`stop_ae()` на MCU занимает
->3 с; AP ждал READY 0.5/3 с и вызывал `clock_resume()` до остановки MCU, что
-вело к зависанию resume. Прогон с ожиданием 10 с совпал с повтором KI-071:
-`UBIFS error -5`, `rockchip-sfc DMA wait ... timeout`, `mmc1 DTO`; AP ушёл
-в сетевой недоступности, потребовался power cycle. После power cycle NAND
-снова чист (`dmesg` без `ubi error`/`sfc`/`mipi-csi2-hw ERR`).
+~12 с (не 3); AP ждал READY 10 с, получил `-ao-no-ready-` и вернулся, а MCU
+прислал READY уже после этого. Handover остаётся >3 с и не принят.
+
+**NAND: причина найдена (2026-11-26).** Прогон с `clock_resume()` в
+alwayson-ветке дал `UBIFS error -5`, `rockchip-sfc DMA wait ... timeout`,
+`mmc1 DTO`. A/B без `clock_resume()` (all-on гейты остаются): один
+handover/resume, `/`, `/oem`, `/userdata` остались `rw`, в `dmesg` нет
+`sfc`/`ubi`/`ubifs` ошибок. Причина — raw-запись сохранённых CRU-гейтов:
+она обходит clock framework и гасит родительские такты SFC/SDMMC под уже
+резюмящимися драйверами; в AP-only режиме SoC не сбрасывается, поэтому
+вендорская пара `clock_suspend/clock_resume` (рассчитанная на PMU
+FSM/reset) неприменима. Вендорский AOV-сэмпл всегда делает `echo mem` с
+PMU-reset и unbind только `ffaa0000.mmc`; SPI-NAND + живой pseudo-suspend
+в примерах не покрыт. Исправление: в alwayson-ветке `clock_resume()` не
+вызывать (в источнике оставлен `-ao-keep-clocks-`); нормальный mem-путь
+восстанавливает часы как раньше. После этого NAND-ошибок нет, но AP в том
+же прогоне упал в отдельном rockit `valloc_release` — это handover, не NAND.
 
 RTC-путь: `.prepare`-вариант в ядре зависал на RTC-мьютексе; снят, alarm
 теперь пишет divinus в `/sys/class/rtc/rtc0/wakealarm` (`alwayson RTC

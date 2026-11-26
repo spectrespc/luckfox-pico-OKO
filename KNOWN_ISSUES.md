@@ -354,6 +354,24 @@
   вывода «исправлено» нужен длительный soak (прежний триггер — ~288 циклов
   и деградация NAND). Артефакты: `output/bench/nand-aov-20261124/`
   (`sfc-watch.log`, `ubi_state.txt`, `dmesg.txt`).
+  **2026-11-26, ветка alwayson (ядра #12/#13):** причина в AP-only
+  pseudo-suspend найдена. `rv1106_suspend_enter_alwayson()` вызывал
+  вендорский `clock_resume()`, который пишет сохранённые CRU-гейты напрямую,
+  минуя clock framework. Драйверы SFC/SDMMC на system resume включают свои
+  часы через framework, но raw-restore уже погасил родительский гейт; SFC
+  DMA уходит в timeout, затем `ubi_io_* error -5`/`UBIFS error -5`. В
+  AP-only режиме SoC не сбрасывается, поэтому пара
+  `clock_suspend/clock_resume` (рассчитанная на PMU FSM/reset) неприменима.
+  A/B на одном handover: с `clock_resume` — `UBIFS -5` и
+  `rockchip-sfc ... DMA wait ... timeout`; без него — один цикл, `/`,
+  `/oem`, `/userdata` остались `rw`, в `dmesg` нет `sfc`/`ubi`/`ubifs`
+  ошибок (AP при этом упал в отдельном rockit `valloc_release` — это
+  handover/KI-072, не NAND). Вендорский AOV-сэмпл использует `echo mem` с
+  PMU-reset и unbind только `ffaa0000.mmc`; SPI-NAND + живой
+  pseudo-suspend в примерах не покрыт. Исправление: в alwayson-ветке не
+  вызывать `clock_resume()` (оставлять all-on), нормальный mem-путь
+  восстанавливает часы как раньше. Для закрытия KI-071 нужен длительный
+  soak уже без этого регресса.
 
 - **KI-072. Профиль `-AOV`: 1M-раскладка, handshake MCU и кадентность
   исправлены; открыт gate ISP-handover.** Hpmcu (117 КБ) + SPL + DDR + usbplug дают
@@ -1614,6 +1632,24 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   still required to call it fixed (the earlier trigger was ~288 cycles plus
   NAND degradation). Artifacts: `output/bench/nand-aov-20261124/`
   (`sfc-watch.log`, `ubi_state.txt`, `dmesg.txt`).
+  **2026-11-26, alwayson branch (kernels #12/#13):** the AP-only
+  pseudo-suspend root cause is identified. `rv1106_suspend_enter_alwayson()`
+  called the vendor `clock_resume()`, which writes the saved CRU gates
+  directly, bypassing the clock framework. The SFC/SDMMC drivers enable their
+  clocks through the framework on system resume, but the raw restore has
+  already gated a parent gate; the SFC DMA times out and then
+  `ubi_io_* error -5`/`UBIFS error -5` follows. The AP-only path does not
+  reset the SoC, so the `clock_suspend/clock_resume` pair (designed for the
+  PMU FSM/reset flow) is not applicable. A/B on one handover: with
+  `clock_resume` — `UBIFS -5` and `rockchip-sfc ... DMA wait ... timeout`;
+  without it — one cycle, `/`, `/oem`, `/userdata` stayed `rw`, and `dmesg`
+  had no `sfc`/`ubi`/`ubifs` errors (the AP then crashed in a separate rockit
+  `valloc_release` trace — handover/KI-072, not NAND). The vendor AOV sample
+  uses `echo mem` with the PMU reset and only unbinds `ffaa0000.mmc`;
+  SPI-NAND + a live pseudo-suspend is not covered by the examples. Fix: do
+  not call `clock_resume()` in the alwayson branch (keep all-on); the normal
+  mem path still restores clocks as before. A long soak without this
+  regression is needed to close KI-071.
 
 - **KI-072. `-AOV` profile: the 1M layout, the MCU handshake and the cadence
   are fixed; the ISP-handover gate stays open.** Hpmcu (117 KB) + SPL + DDR + usbplug

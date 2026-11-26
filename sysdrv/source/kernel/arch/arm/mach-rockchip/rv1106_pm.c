@@ -880,7 +880,13 @@ static int rv1106_suspend_enter_alwayson(void)
 		gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
 	}
 
-	clock_resume();
+	/*
+	 * Do not clock_resume() here.  The vendor all-on clock_suspend() is
+	 * restored by the raw gate write, which can gate the SFC/SDMMC clocks
+	 * under the drivers that are resuming (KI-071).  Keep the all-on
+	 * state; the normal mem path still restores in its own enter path.
+	 */
+	rkpm_printstr("-ao-keep-clocks-\n");
 	if (!got)
 		rkpm_printstr("-ao-no-ready-\n");
 

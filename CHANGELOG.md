@@ -1546,6 +1546,25 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   it to `/sys/class/rtc/rtc0/wakealarm`. `aov_mcu_run_count` uses
   `memremap()`. The A4 gate still fails: the handover is >3 s and KI-071
   recurs (`UBIFS error -5`, `sfc DMA timeout`); the branch is stopped.
+- **alwayson: причина KI-071 — raw `clock_resume` после pseudo-suspend.**
+  В AP-only ветке `clock_resume()` писал сохранённые CRU-гейты напрямую,
+  минуя clock framework, и гасил родительские такты SFC/SDMMC под уже
+  резюмящимися драйверами: `rockchip-sfc DMA wait ... timeout`, затем
+  `UBIFS error -5`. A/B: без `clock_resume()` (all-on остаётся) один
+  handover/resume оставил `/`, `/oem`, `/userdata` в `rw`, в `dmesg` нет
+  `sfc`/`ubi`/`ubifs` ошибок. Вендорские примеры AOV всегда идут через
+  `echo mem` с PMU-reset, поэтому SPI-NAND + живой pseudo-suspend там не
+  покрыт. Нормальный mem-путь по-прежнему вызывает `clock_resume()`.
+- **alwayson: the KI-071 cause is the raw `clock_resume` after the
+  pseudo-suspend.**
+  In the AP-only branch `clock_resume()` wrote the saved CRU gates directly,
+  bypassing the clock framework, and gated the SFC/SDMMC parent clocks under
+  the drivers that were already resuming: `rockchip-sfc DMA wait ... timeout`
+  followed by `UBIFS error -5`. A/B: without `clock_resume()` (all-on is
+  kept) one handover/resume left `/`, `/oem`, `/userdata` `rw` and `dmesg`
+  had no `sfc`/`ubi`/`ubifs` errors. Vendor AOV examples always go through
+  `echo mem` with the PMU reset, so SPI-NAND + a live pseudo-suspend is not
+  covered there. The normal mem path still calls `clock_resume()`.
 
 - **`[sleep] fast_resume`: сигналы во время suspend и флаги heartbeat.** В
   не-`exec` режимах SIGTERM/SIGINT/SIGHUP, пришедший, пока AP был в `mem`,
