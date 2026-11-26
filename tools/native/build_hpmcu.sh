@@ -8,8 +8,8 @@
 # project/build.sh build_uboot() then substitutes that path into the
 # RV1106MINIALL_SPI_NAND_HPMCU.ini overlay and packs the idblock.
 #
-# The profile is experimental (KI-072): the idblock is 512K in the -AOV
-# BoardConfig, and the MCU image is ~117 KB.
+# The profile is experimental (KI-072): the -AOV BoardConfig uses a 1 MiB
+# idblock, and the MCU image is ~117 KB.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

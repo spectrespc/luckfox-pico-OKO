@@ -108,7 +108,14 @@ static CamCalibDbProj_t *g_secondary_camproj = RT_NULL;
 
 static int32_t *g_is_bw_night = RT_NULL;
 static int  g_is_ie_effect;
+#ifdef RT_USING_RK_ALWAYSON
+/* The always-on loop hands the ISP over on an A2B command or on motion, not
+ * after a fixed frame count; keep the legacy 20-frame bound for every other
+ * board. */
+static int  g_fastae_max_run_frame = 0x7fffffff;
+#else
 static int  g_fastae_max_run_frame = 20;
+#endif
 static bool g_ae_md = false;
 static int g_day_or_night = DayORNight_STATUS_INVALID;
 static rk_aiq_iq_bin_mode_t g_iq_bin_mode;
@@ -945,6 +952,16 @@ int fast_ae_get_max_frame(void)
 {
     return g_fastae_max_run_frame;
 }
+
+#ifdef RT_USING_RK_ALWAYSON
+/* Last motion-detection verdict from the AE stats thread.  The one-shot AOV
+ * flow copies it into share->md_flag in stop_ae(); the always-on loop needs
+ * it while the stream is still running. */
+int fast_ae_get_md(void)
+{
+    return g_ae_md ? 1 : 0;
+}
+#endif
 
 int32_t parse_meta_params
 (

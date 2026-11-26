@@ -36,6 +36,14 @@
 
 #define CMD_AP_SUSPEND      0x12345600
 #define CMD_AP_RESUME       0x12345601
+#ifdef RT_USING_RK_ALWAYSON
+/* OKO always-on AP-only suspend: the AP keeps the MCU alive instead of
+ * resetting it on every wake.  A2B commands tell the MCU when the AP has
+ * released the ISP (enter the pseudo-sleep) and when it takes it back. */
+#define CMD_AP_ALWAYSON_ENTER  0x12345610
+#define CMD_AP_ALWAYSON_EXIT   0x12345611
+#define CMD_MCU_ALWAYSON_READY 0x1234560e
+#endif
 
 #include "stdlib.h"
 #include "../drivers/isp3/drv_isp3.h"
@@ -542,6 +550,9 @@ static rt_err_t isp_stream_alwayson_start(void)
 
 static int isp_stream(void)
 {
+#ifdef RT_USING_RK_ALWAYSON
+    return isp_stream_alwayson_start();
+#else
     struct config_param *param = &g_param;//(struct config_param *)CONFIG_ADDRESS;
     struct shared_data *share = (struct shared_data *)param->isp.share_mem_addr;
     static rk_device *dev;
@@ -814,6 +825,7 @@ OUT:
 #endif
 
     return RT_EOK;
+#endif /* RT_USING_RK_ALWAYSON */
 }
 
 INIT_APP_EXPORT(isp_stream);

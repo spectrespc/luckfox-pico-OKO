@@ -158,5 +158,8 @@ extern int32_t set_firstae(rk_device *isp, rk_device *sensor, struct shared_data
 extern uint32_t get_rtt_fps();
 int secondary_config(struct rk_camera_dst_config *cam_config);
 int fast_ae_get_max_frame(void);
+#ifdef RT_USING_RK_ALWAYSON
+int fast_ae_get_md(void);
+#endif
 extern int32_t set_params(rk_device *isp, struct rkisp_params_buffer *buf);
 #endif
