@@ -86,9 +86,59 @@ static void test_fast_resume(void)
         "stopstart always allowed");
 }
 
+static void test_aov_mode(void)
+{
+    const sleep_aov_mode modes[] = {
+        SLEEP_AOV_OFF, SLEEP_AOV_PROXY, SLEEP_AOV_ALWAYSON, SLEEP_AOV_BIPC
+    };
+    const char *names[] = { "off", "proxy", "alwayson", "bipc" };
+    const int needs[] = { 0, 0, 1, 1 };
+    const int alwayson[] = { 0, 0, 1, 0 };
+    const int proxy[] = { 0, 1, 0, 0 };
+    const int bipc[] = { 0, 0, 0, 1 };
+    size_t i;
+
+    for (i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        sleep_aov_mode parsed = SLEEP_AOV_OFF;
+
+        CHECK(strcmp(sleep_aov_mode_name(modes[i]), names[i]) == 0,
+            names[i]);
+        CHECK(sleep_aov_mode_from_name(names[i], &parsed) == 0 &&
+            parsed == modes[i], "aov mode round trip");
+        CHECK(sleep_aov_mode_needs_kernel_mode(modes[i]) == needs[i],
+            "aov mode new-sysfs matrix");
+        CHECK(sleep_aov_mode_is_alwayson(modes[i]) == alwayson[i],
+            "aov mode alwayson matrix");
+        CHECK(sleep_aov_mode_uses_proxy(modes[i]) == proxy[i],
+            "aov mode proxy matrix");
+        CHECK(sleep_aov_mode_is_bipc(modes[i]) == bipc[i],
+            "aov mode bipc matrix");
+    }
+
+    {
+        sleep_aov_mode parsed = SLEEP_AOV_PROXY;
+
+        CHECK(sleep_aov_mode_from_name("bogus", &parsed) == -1 &&
+            parsed == SLEEP_AOV_PROXY, "unknown aov mode rejected");
+        CHECK(sleep_aov_mode_from_name(NULL, &parsed) == -1, "aov NULL name");
+        CHECK(sleep_aov_mode_from_name("alwayson", NULL) == -1,
+            "aov NULL mode");
+        CHECK(sleep_aov_mode_from_name("ALWAYSON", &parsed) == -1,
+            "aov names are case sensitive");
+    }
+
+    /* The plan's proxy guard: the legacy mem path must not write any of the
+     * new alwayson sysfs files. */
+    CHECK(!sleep_aov_mode_needs_kernel_mode(SLEEP_AOV_PROXY),
+        "proxy writes no new sysfs");
+    CHECK(!sleep_aov_mode_needs_kernel_mode(SLEEP_AOV_OFF),
+        "off writes no new sysfs");
+}
+
 int main(void)
 {
     test_fast_resume();
+    test_aov_mode();
 
     CHECK(sleep_heartbeat_wakes(300, 2) == 150, "N 300/2");
     CHECK(sleep_heartbeat_wakes(5, 2) == 2, "N 5/2");
@@ -98,15 +148,21 @@ int main(void)
     CHECK(sleep_heartbeat_wakes(300, 0) == 0, "N no wake interval");
 
     CHECK(sleep_aov_state_is_heartbeat("heartbeat"), "state heartbeat");
+    CHECK(sleep_aov_state_is_heartbeat("alwayson_heartbeat"),
+        "state alwayson heartbeat");
     CHECK(!sleep_aov_state_is_heartbeat("quiet"), "state quiet is not hb");
     CHECK(!sleep_aov_state_is_heartbeat(NULL), "state NULL is not hb");
     CHECK(sleep_aov_state_is_timeout("timeout"), "state timeout");
     CHECK(!sleep_aov_state_is_timeout("motion"), "state motion is not timeout");
     CHECK(sleep_aov_state_needs_heal("timeout"), "heal on timeout");
+    CHECK(sleep_aov_state_needs_heal("unsupported"),
+        "heal on alwayson unsupported");
     CHECK(!sleep_aov_state_needs_heal("heartbeat"), "no heal on heartbeat");
     CHECK(!sleep_aov_state_needs_heal("quiet"), "no heal on quiet");
 
     CHECK(sleep_usb_bind_on_wake(1, "motion"), "usb binds on motion wake");
+    CHECK(sleep_usb_bind_on_wake(1, "alwayson_motion"),
+        "usb binds on alwayson motion");
     CHECK(!sleep_usb_bind_on_wake(1, "heartbeat"), "usb stays off on hb");
     CHECK(!sleep_usb_bind_on_wake(1, "timeout"), "usb stays off on timeout");
     CHECK(!sleep_usb_bind_on_wake(1, "quiet"), "usb stays off on quiet");

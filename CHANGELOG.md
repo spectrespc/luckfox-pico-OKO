@@ -163,6 +163,31 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   mailbox SPI 33, then EXIT, a READY wait and `clock_resume()`. The AOV DTS
   declares `oko,aov-alwayson`; the default stays `proxy`, the `-AOV` profile
   and `main` are unchanged. `./build.sh kernel` passes.
+<<<<<<< HEAD
+=======
+
+- **`[sleep] aov_mode`: переключатель `off|proxy|alwayson|bipc` в divinus.**
+  Legacy `aov_mcu=true` = `proxy`; `alwayson` взводит ядерный
+  `aov_mode`/`aov_mcu_heartbeat_s` (RTC-watchdog) и допускает сон без
+  `pmu_timer_wake`, `bipc` зарезервирован и пока отклоняется API. В
+  `/api/sleep` и `/api/status.sleep` добавлены `aov_mode` и `mcu_alive_s`
+  (счётчик `aov_mcu_run_count` из sysfs); предикаты alwayson-состояний
+  (`alwayson_motion`/`alwayson_heartbeat`/`unsupported`) и «proxy/off не
+  пишут новых sysfs» покрыты `tests/sleep_logic_test.c`. YAML продукта не
+  меняется (новый ключ только для alwayson/bipc). `./build.sh app` и
+  хост-тест проходят.
+- **`[sleep] aov_mode`: the divinus `off|proxy|alwayson|bipc` switch.**
+  Legacy `aov_mcu=true` means `proxy`; `alwayson` arms the kernel
+  `aov_mode`/`aov_mcu_heartbeat_s` (RTC watchdog) and allows sleep without
+  `pmu_timer_wake`; `bipc` is reserved and rejected by the API until
+  implemented. `/api/sleep` and `/api/status.sleep` gain `aov_mode` and
+  `mcu_alive_s` (the `aov_mcu_run_count` sysfs counter); the alwayson state
+  predicates (`alwayson_motion`/`alwayson_heartbeat`/`unsupported`) and the
+  "proxy/off write no new sysfs" guard are covered by
+  `tests/sleep_logic_test.c`. The product YAML is unchanged (the new key is
+  written only for alwayson/bipc). `./build.sh app` and the host test pass.
+
+>>>>>>> 3e9dddc63 (app: add the [sleep] aov_mode switch and the alwayson state glue)
 - **`research/`: снимок AIGLASS_DEV_ENV (RV1106B/RV1103B IPC SDK V1.0.0).**
   Read-only копии `project/app/aov_sample` (`sample_comm_aov*_rv1106/rv1106b/rv1126`,
   `sample_aov_bind_test`, `sample_aov_npu_test`, `sample_aov_aiisp_iva_venc`,

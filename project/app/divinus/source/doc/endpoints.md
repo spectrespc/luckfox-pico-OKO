@@ -930,7 +930,8 @@ restart to apply them (the response says so).
 |--------|------------|-------------|
 | POST | `enable` | `1`/`0` — idle sleep on/off |
 | POST | `pmu_timer_wake` | `1`/`0` — program the PMU timeout before `mem`; required while `enable=1` |
-| POST | `aov_mcu` | `1`/`0` — release the AOV MCU after the PMU wake (needs the -AOV image) |
+| POST | `aov_mcu` | `1`/`0` — legacy switch; `1` means `aov_mode=proxy` (needs the -AOV image) |
+| POST | `aov_mode` | `off`, `proxy`, `alwayson` or `bipc` — AOV strategy. `proxy` is the mem wake proxy (default); `alwayson` is the experimental AP-only pseudo-suspend and needs a kernel with `aov_mode`/`oko,aov-alwayson` and the `oko-alwayson-sc230ai-ADC` MCU image; `bipc` is reserved for the battery-IPC experiment and is rejected until implemented |
 | POST | `aov_keep_isp` | `1`/`0` — keep CSI/ISP streaming for the MCU (experimental) |
 | POST | `usb_on_motion` | `1`/`0` — unbind the USB host before `mem`; bind it back only on a motion wake |
 | POST | `usb_bind_timeout_ms` | `0..10000` — how long to wait for the sysfs bind/unbind to settle; `0` disables the wait (default `2000`) |
@@ -941,8 +942,13 @@ restart to apply them (the response says so).
 | POST | `motion=1` | Bench-only motion injection (needs `OKO_BENCH_API` in the environment) |
 
 `sleep` refuses `enable=1` without a wake source (`pmu_timer_wake=0` alone is
-rejected) and refuses `aov_mcu=1`/`fast_resume≠exec` when the kernel has no AOV
-proxy. The live object adds `state`, `idle_s`, `aov_state`, `usb_bound`,
+rejected, except for `aov_mode=alwayson`, where the mailbox IRQ/RTC watchdog
+wake the AP without the PMU FSM) and refuses `aov_mode≠off`/`fast_resume≠exec`
+when the kernel has no AOV proxy; `alwayson` additionally requires the kernel
+`aov_mode` attribute and DT `oko,aov-alwayson`. `mcu_alive_s` in the live
+object is the `aov_mcu_run_count` sysfs counter (MCU capture windows, not
+seconds). The live object adds `state`, `idle_s`, `aov_state`, `aov_mode`,
+`usb_bound`,
 `usb_wait` (`idle`, `done`, `pending`, `timeout`, `skipped`, `error`), `usb_wait_ms`,
 `sd_state` (`idle`, `detached`, `mounted`, `mount_failed`, `bind_failed`) and
 `sd_reason` (`not_mounted`, `clip_busy`, `update`, `unmount`, `unbind` — why

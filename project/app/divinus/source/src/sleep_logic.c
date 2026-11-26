@@ -89,6 +89,74 @@ int sleep_fast_resume_allowed(sleep_fast_resume_mode mode,
     return 1;
 }
 
+const char *sleep_aov_mode_name(sleep_aov_mode mode)
+{
+    switch (mode)
+    {
+    case SLEEP_AOV_PROXY:
+        return "proxy";
+    case SLEEP_AOV_ALWAYSON:
+        return "alwayson";
+    case SLEEP_AOV_BIPC:
+        return "bipc";
+    default:
+        return "off";
+    }
+}
+
+int sleep_aov_mode_from_name(const char *name, sleep_aov_mode *mode)
+{
+    sleep_aov_mode value;
+
+    if (!name || !mode)
+    {
+        return -1;
+    }
+    if (strcmp(name, "off") == 0)
+    {
+        value = SLEEP_AOV_OFF;
+    }
+    else if (strcmp(name, "proxy") == 0)
+    {
+        value = SLEEP_AOV_PROXY;
+    }
+    else if (strcmp(name, "alwayson") == 0)
+    {
+        value = SLEEP_AOV_ALWAYSON;
+    }
+    else if (strcmp(name, "bipc") == 0)
+    {
+        value = SLEEP_AOV_BIPC;
+    }
+    else
+    {
+        return -1;
+    }
+    *mode = value;
+    return 0;
+}
+
+int sleep_aov_mode_needs_kernel_mode(sleep_aov_mode mode)
+{
+    /* proxy/off must keep the pre-alwayson sysfs set untouched. */
+    return mode == SLEEP_AOV_ALWAYSON || mode == SLEEP_AOV_BIPC;
+}
+
+int sleep_aov_mode_is_alwayson(sleep_aov_mode mode)
+{
+    return mode == SLEEP_AOV_ALWAYSON;
+}
+
+int sleep_aov_mode_uses_proxy(sleep_aov_mode mode)
+{
+    return mode == SLEEP_AOV_PROXY;
+}
+
+int sleep_aov_mode_is_bipc(sleep_aov_mode mode)
+{
+    return mode == SLEEP_AOV_BIPC;
+}
+
 unsigned int sleep_heartbeat_wakes(unsigned int heartbeat_s,
                                    unsigned int wake_s)
 {
@@ -110,7 +178,8 @@ unsigned int sleep_heartbeat_wakes(unsigned int heartbeat_s,
 
 int sleep_aov_state_is_heartbeat(const char *state)
 {
-    return state && strcmp(state, "heartbeat") == 0;
+    return state && (strcmp(state, "heartbeat") == 0 ||
+                     strcmp(state, "alwayson_heartbeat") == 0);
 }
 
 int sleep_aov_state_is_timeout(const char *state)
@@ -120,7 +189,8 @@ int sleep_aov_state_is_timeout(const char *state)
 
 int sleep_aov_state_needs_heal(const char *state)
 {
-    return sleep_aov_state_is_timeout(state);
+    return state && (strcmp(state, "timeout") == 0 ||
+                     strcmp(state, "unsupported") == 0);
 }
 
 int sleep_usb_bind_on_wake(int usb_on_motion, const char *aov_state)
@@ -129,7 +199,8 @@ int sleep_usb_bind_on_wake(int usb_on_motion, const char *aov_state)
     {
         return 0;
     }
-    return strcmp(aov_state, "motion") == 0;
+    return strcmp(aov_state, "motion") == 0 ||
+           strcmp(aov_state, "alwayson_motion") == 0;
 }
 
 int sleep_usb_wait_result(int bound, int want_bound, unsigned int elapsed_ms,

@@ -116,6 +116,17 @@ EXPORT_SYMBOL_GPL(oko_aov_mcu_heartbeat_s);
 static bool oko_aov_supported;
 static bool oko_aov_alwayson_supported;
 
+/*
+ * The MCU bumps wakeup_param.mcu_run_count in the shared meta on every
+ * capture window.  Expose it read-only so divinus can tell a live MCU from
+ * a stale/handshake-only one without parsing the binary meta itself.
+ */
+#define OKO_AOV_META_BASE		0x1000000
+#define OKO_AOV_META_MAP_SIZE		0x2000
+#define OKO_AOV_META_WAKEUP_PARAM	0x1c00
+#define OKO_AOV_META_MCU_RUN		0x10
+static void __iomem *oko_aov_meta;
+
 static const char * const oko_aov_state_name[] = {
 	[OKO_AOV_OFF] = "off",
 	[OKO_AOV_UNSUPPORTED] = "unsupported",
@@ -271,6 +282,21 @@ static ssize_t aov_state_show(struct device *dev,
 	return sprintf(buf, "%s\n", oko_aov_state_name[state]);
 }
 static DEVICE_ATTR_RO(aov_state);
+
+static ssize_t aov_mcu_run_count_show(struct device *dev,
+				      struct device_attribute *attr, char *buf)
+{
+	if (!oko_aov_meta)
+		oko_aov_meta = ioremap(OKO_AOV_META_BASE,
+				       OKO_AOV_META_MAP_SIZE);
+	if (!oko_aov_meta)
+		return -ENOMEM;
+
+	return sprintf(buf, "%u\n",
+		       readl(oko_aov_meta + OKO_AOV_META_WAKEUP_PARAM +
+			     OKO_AOV_META_MCU_RUN));
+}
+static DEVICE_ATTR_RO(aov_mcu_run_count);
 #endif /* CONFIG_RV1106_HPMCU_FAST_WAKEUP */
 
 static const struct of_device_id pm_match_table[] = {
@@ -734,6 +760,7 @@ static int pm_config_probe(struct platform_device *pdev)
 	    device_create_file(&pdev->dev, &dev_attr_aov_mode) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_mcu_heartbeat_s) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_state) ||
+	    device_create_file(&pdev->dev, &dev_attr_aov_mcu_run_count) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_heartbeat_wakes) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_quiet_wakes) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_timeout_streak))

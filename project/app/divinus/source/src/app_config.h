@@ -277,7 +277,8 @@ struct AppConfig {
     // [sleep] — OKO camera sleep (deep suspend + PMU timeout wake)
     bool sleep_enable;
     bool sleep_pmu_timer_wake;  /* program 0xff300048 before suspend */
-    bool sleep_aov_mcu;         /* enable the AOV MCU wake proxy */
+    bool sleep_aov_mcu;         /* legacy switch; mode != off is the source */
+    sleep_aov_mode sleep_aov_mode; /* off|proxy|alwayson|bipc */
     bool sleep_aov_keep_isp;    /* keep CSI/ISP streaming across suspend */
     /* Unbind the USB host before mem and bring it back only on a motion
      * wake: the HCD loses power in deep suspend and re-enumerates the hub

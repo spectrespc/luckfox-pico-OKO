@@ -514,6 +514,16 @@ FAT32 microSD.
   передаче outbox, а также без смонтированной карты; причина отказа —
   `sleep.sd_reason`.
 
+`aov_mode` (`off|proxy|alwayson|bipc`, по умолчанию `proxy`) выбирает
+стратегию AOV: `proxy` — прежний mem-прокси; `alwayson` — экспериментальный
+AP-only pseudo-suspend, в котором AP стоит в WFI без PMU FSM, HPMCU держит
+ISP/SC230AI, а пробуждение идёт по mailbox или RTC-watchdog
+(`aov_mcu_heartbeat_s`). `alwayson` требует ядро с `aov_mode`/DT
+`oko,aov-alwayson` и idblock с образом `oko-alwayson-sc230ai-ADC`; `bipc`
+зарезервирован под battery-IPC и пока отклоняется API. `aov_mcu=true` —
+legacy-синоним `proxy`; `mcu_alive_s` в `/api/sleep` — счётчик
+`aov_mcu_run_count` (окна захвата MCU, не секунды).
+
 Ключи читаются из `[sleep]` (`files/divinus.yaml`), меняются через
 `POST /api/sleep`, отдаются в `GET /api/sleep` и `/api/status.sleep`; полное
 описание параметров — `source/doc/endpoints.md`, раздел `/api/sleep`.

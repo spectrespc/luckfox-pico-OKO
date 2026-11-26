@@ -6848,6 +6848,9 @@ if (EQUALS(req->uri, "/api/storage")) {
             bool enable = app_config.sleep_enable;
             bool pmuTimer = app_config.sleep_pmu_timer_wake;
             bool aov = app_config.sleep_aov_mcu;
+            sleep_aov_mode aovMode = app_config.sleep_aov_mode;
+            bool aovModeSet = false;
+            bool aovMcuSet = false;
             bool aovKeepIsp = app_config.sleep_aov_keep_isp;
             bool usbOnMotion = app_config.sleep_usb_on_motion;
             unsigned int usbWait = app_config.sleep_usb_bind_timeout_ms;
@@ -6881,7 +6884,16 @@ if (EQUALS(req->uri, "/api/storage")) {
                 } else if (EQUALS(key, "pmu_timer_wake")) {
                     pmuTimer = query_bool(value); changed = true;
                 } else if (EQUALS(key, "aov_mcu")) {
-                    aov = query_bool(value); changed = true;
+                    aov = query_bool(value); aovMcuSet = true; changed = true;
+                } else if (EQUALS(key, "aov_mode")) {
+                    if (sleep_aov_mode_from_name(value, &aovMode) != 0) {
+                        reply_error(req->clntFd, "blocked",
+                            "aov_mode must be off, proxy, alwayson or bipc",
+                            "");
+                        return;
+                    }
+                    aovModeSet = true;
+                    changed = true;
                 } else if (EQUALS(key, "aov_keep_isp")) {
                     aovKeepIsp = query_bool(value); changed = true;
                 } else if (EQUALS(key, "usb_on_motion")) {
@@ -6947,16 +6959,37 @@ if (EQUALS(req->uri, "/api/storage")) {
                 sleep_policy_report_motion();
 
             if (changed) {
-                if (enable && !pmuTimer) {
+                /* aov_mode wins over the legacy aov_mcu switch; without the
+                 * new key aov_mcu=true keeps the proxy meaning. */
+                if (aovModeSet) {
+                    aov = aovMode != SLEEP_AOV_OFF;
+                } else if (aovMcuSet) {
+                    aovMode = aov ? SLEEP_AOV_PROXY : SLEEP_AOV_OFF;
+                }
+                if (enable && !pmuTimer &&
+                    !sleep_aov_mode_is_alwayson(aovMode)) {
                     reply_error(req->clntFd, "blocked",
                         "sleep needs a wake source",
                         "select the PMU timer; the AOV MCU alone cannot wake the AP on this design");
                     return;
                 }
-                if (aov && !sleep_policy_aov_available()) {
+                if (aovMode != SLEEP_AOV_OFF && !sleep_policy_aov_available()) {
                     reply_error(req->clntFd, "blocked",
                         "AOV is not available in this firmware",
                         "flash the -AOV image with the MCU in the idblock");
+                    return;
+                }
+                if (sleep_aov_mode_is_alwayson(aovMode) &&
+                    !sleep_policy_alwayson_available()) {
+                    reply_error(req->clntFd, "blocked",
+                        "alwayson is not available in this firmware",
+                        "the kernel/DTS lacks aov_mode=alwayson (oko,aov-alwayson)");
+                    return;
+                }
+                if (sleep_aov_mode_is_bipc(aovMode)) {
+                    reply_error(req->clntFd, "blocked",
+                        "aov_mode=bipc is not implemented yet",
+                        "reserved for the battery-IPC experiment; use proxy or alwayson");
                     return;
                 }
                 if (fastResume != SLEEP_FAST_RESUME_EXEC &&
@@ -6969,7 +7002,8 @@ if (EQUALS(req->uri, "/api/storage")) {
                 app_config.sleep_fast_resume = fastResume;
                 app_config.sleep_enable = enable;
                 app_config.sleep_pmu_timer_wake = pmuTimer;
-                app_config.sleep_aov_mcu = aov;
+                app_config.sleep_aov_mode = aovMode;
+                app_config.sleep_aov_mcu = aovMode != SLEEP_AOV_OFF;
                 app_config.sleep_aov_keep_isp = aovKeepIsp;
                 app_config.sleep_usb_on_motion = usbOnMotion;
                 app_config.sleep_usb_bind_timeout_ms = usbWait;

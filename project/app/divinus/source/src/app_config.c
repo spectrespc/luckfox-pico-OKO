@@ -499,6 +499,10 @@ void app_config_dump(FILE *file) {
     fprintf(file, "  enable: %s\n", app_config.sleep_enable ? "true" : "false");
     fprintf(file, "  pmu_timer_wake: %s\n", app_config.sleep_pmu_timer_wake ? "true" : "false");
     fprintf(file, "  aov_mcu: %s\n", app_config.sleep_aov_mcu ? "true" : "false");
+    /* Only the new modes add a key; proxy/off keeps the old YAML shape. */
+    if (sleep_aov_mode_needs_kernel_mode(app_config.sleep_aov_mode))
+        fprintf(file, "  aov_mode: %s\n",
+            sleep_aov_mode_name(app_config.sleep_aov_mode));
     fprintf(file, "  aov_keep_isp: %s\n", app_config.sleep_aov_keep_isp ? "true" : "false");
     fprintf(file, "  usb_on_motion: %s\n", app_config.sleep_usb_on_motion ? "true" : "false");
     fprintf(file, "  usb_bind_timeout_ms: %u\n",
@@ -737,6 +741,7 @@ enum ConfigError app_config_parse(void) {
     app_config.sleep_enable = false;
     app_config.sleep_pmu_timer_wake = true;
     app_config.sleep_aov_mcu = false;
+    app_config.sleep_aov_mode = SLEEP_AOV_OFF;
     app_config.sleep_aov_keep_isp = false;
     app_config.sleep_usb_on_motion = false;
     app_config.sleep_usb_bind_timeout_ms = sleep_default_usb_wait_timeout_ms();
@@ -1487,6 +1492,30 @@ enum ConfigError app_config_parse(void) {
     parse_bool(&ini, "sleep", "pmu_timer_wake",
         &app_config.sleep_pmu_timer_wake);
     parse_bool(&ini, "sleep", "aov_mcu", &app_config.sleep_aov_mcu);
+    {
+        /* aov_mode is the new spelling; legacy aov_mcu=true means proxy.
+         * An invalid value keeps the legacy derivation instead of silently
+         * enabling an unimplemented path. */
+        char mode_name[16];
+        sleep_aov_mode mode;
+
+        if (parse_param_value_n(&ini, "sleep", "aov_mode",
+                mode_name, sizeof(mode_name)) == CONFIG_OK) {
+            if (sleep_aov_mode_from_name(mode_name, &mode) == 0) {
+                app_config.sleep_aov_mode = mode;
+            } else {
+                HAL_WARNING("config", "sleep.aov_mode=%s is unknown; "
+                    "using %s\n", mode_name,
+                    app_config.sleep_aov_mcu ? "proxy" : "off");
+                app_config.sleep_aov_mode = app_config.sleep_aov_mcu
+                    ? SLEEP_AOV_PROXY : SLEEP_AOV_OFF;
+            }
+        } else if (app_config.sleep_aov_mcu) {
+            app_config.sleep_aov_mode = SLEEP_AOV_PROXY;
+        }
+        app_config.sleep_aov_mcu =
+            app_config.sleep_aov_mode != SLEEP_AOV_OFF;
+    }
     parse_bool(&ini, "sleep", "aov_keep_isp", &app_config.sleep_aov_keep_isp);
     parse_bool(&ini, "sleep", "usb_on_motion",
         &app_config.sleep_usb_on_motion);

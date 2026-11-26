@@ -42,6 +42,11 @@
 #define PMU_MAP_SIZE 0x1000UL
 
 #define AOV_PROXY_PATH "/sys/devices/platform/rockchip-suspend/aov_wakeproxy"
+#define AOV_MODE_PATH "/sys/devices/platform/rockchip-suspend/aov_mode"
+#define AOV_MCU_HEARTBEAT_PATH \
+    "/sys/devices/platform/rockchip-suspend/aov_mcu_heartbeat_s"
+#define AOV_MCU_RUN_COUNT_PATH \
+    "/sys/devices/platform/rockchip-suspend/aov_mcu_run_count"
 #define AOV_STATE_PATH "/sys/devices/platform/rockchip-suspend/aov_state"
 #define RTC_WAKEALARM_PATH "/sys/class/rtc/rtc0/wakealarm"
 #define AOV_HEARTBEAT_WAKES_PATH \
@@ -127,6 +132,7 @@ static volatile unsigned int *pmu_timeout;
 
 /* AOV wake proxy (kernel CONFIG_RV1106_HPMCU_FAST_WAKEUP). */
 static int aov_supported;
+static int aov_alwayson_supported;
 static int aov_active;
 static int aov_healed;
 static char aov_reason[64];
@@ -586,6 +592,7 @@ static void aov_probe(void)
     char state[16];
 
     aov_supported = 0;
+    aov_alwayson_supported = 0;
     if (access(AOV_PROXY_PATH, F_OK) != 0)
     {
         return;
@@ -596,14 +603,38 @@ static void aov_probe(void)
         return;
     }
     aov_supported = 1;
+    aov_alwayson_supported = access(AOV_MODE_PATH, F_OK) == 0;
+}
+
+/*
+ * Put the kernel back to proxy only when it reports another mode.  A fresh
+ * proxy boot reads "proxy" and writes nothing, so the product path keeps
+ * exactly the pre-alwayson sysfs set (the aov_mode test in
+ * tests/sleep_logic_test.c relies on the same predicate).
+ */
+static void aov_reset_kernel_mode(void)
+{
+    char mode[16];
+
+    if (!aov_alwayson_supported)
+    {
+        return;
+    }
+    if (sysfs_read(AOV_MODE_PATH, mode, sizeof(mode)) == 0 &&
+        strcmp(mode, "proxy") != 0)
+    {
+        (void)sysfs_write_str(AOV_MODE_PATH, "proxy\n");
+    }
 }
 
 static void aov_prepare(void)
 {
+    sleep_aov_mode mode = app_config.sleep_aov_mode;
+
     aov_active = 0;
     aov_reason[0] = '\0';
 
-    if (!app_config.sleep_aov_mcu)
+    if (mode == SLEEP_AOV_OFF)
     {
         if (aov_healed)
         {
@@ -612,9 +643,19 @@ static void aov_prepare(void)
         /* Clear a proxy left armed by a previous configuration. */
         if (aov_supported)
         {
+            aov_reset_kernel_mode();
             (void)sysfs_write_str(AOV_PROXY_PATH, "0\n");
             (void)sysfs_write_uint(AOV_HEARTBEAT_WAKES_PATH, 0);
         }
+        return;
+    }
+
+    if (mode == SLEEP_AOV_BIPC)
+    {
+        snprintf(aov_reason, sizeof(aov_reason),
+                 "bipc is not implemented in the AP-suspend branch");
+        HAL_WARNING("sleep", "aov_mode=bipc is reserved for the battery-IPC "
+                    "experiment; using the mem path without AOV\n");
         return;
     }
 
@@ -627,6 +668,15 @@ static void aov_prepare(void)
         return;
     }
 
+    if (mode == SLEEP_AOV_ALWAYSON && !aov_alwayson_supported)
+    {
+        snprintf(aov_reason, sizeof(aov_reason),
+                 "alwayson mode is not supported by the kernel/DTS");
+        HAL_WARNING("sleep", "aov_mode=alwayson needs a kernel with "
+                    "aov_mode and the oko,aov-alwayson DT flag\n");
+        return;
+    }
+
     if (load_meta_image() < 0)
     {
         snprintf(aov_reason, sizeof(aov_reason),
@@ -635,6 +685,19 @@ static void aov_prepare(void)
     }
 
     aov_active = 1;
+    if (mode == SLEEP_AOV_ALWAYSON)
+    {
+        unsigned int hb = app_config.sleep_heartbeat
+            ? app_config.sleep_heartbeat_interval_s : 0;
+
+        (void)sysfs_write_str(AOV_MODE_PATH, "alwayson\n");
+        (void)sysfs_write_uint(AOV_MCU_HEARTBEAT_PATH, hb);
+        HAL_INFO("sleep", "AOV alwayson mode armed (RTC watchdog %u s)\n", hb);
+    }
+    else
+    {
+        aov_reset_kernel_mode();
+    }
     (void)sysfs_write_str(AOV_PROXY_PATH, "0\n");
     (void)sysfs_write_uint(AOV_HEARTBEAT_WAKES_PATH, 0);
     unlink(AOV_HEAL_MARKER_PATH);
@@ -870,10 +933,14 @@ void sleep_policy_init(void)
 
     aov_prepare();
 
-    /* Guard: a sleep with no way to wake the AP is forbidden.  The MCU is
-     * released only after a PMU timeout wake, so AOV alone (pmu_timer_wake=0)
-     * cannot serve as the wake source on this design (S0.4). */
-    if (!app_config.sleep_pmu_timer_wake)
+    /* Guard: a sleep with no way to wake the AP is forbidden.  The mem proxy
+     * is released only after a PMU timeout wake, so AOV alone
+     * (pmu_timer_wake=0) cannot serve as the wake source there (S0.4).  The
+     * AP-only pseudo-sleep is different: the mailbox IRQ and the RTC
+     * watchdog wake it without the PMU FSM, so it may run with
+     * pmu_timer_wake=0. */
+    if (!app_config.sleep_pmu_timer_wake &&
+        !sleep_aov_mode_is_alwayson(app_config.sleep_aov_mode))
     {
         sleep_reason = "no_wake_source";
         HAL_WARNING("sleep", "enable=1 needs pmu_timer_wake or a supported "
@@ -1153,7 +1220,7 @@ int sleep_policy_suspend(void)
     /* Tier 2: let the kernel return to Linux once every N quiet cycles.  The
      * kernel counts those cycles itself (CLOCK_MONOTONIC does not advance
      * while the AP is suspended), so N is the whole policy handover. */
-    if (aov_armed)
+    if (aov_armed && !sleep_aov_mode_is_alwayson(app_config.sleep_aov_mode))
     {
         unsigned int wakes = app_config.sleep_heartbeat
             ? sleep_heartbeat_wakes(app_config.sleep_heartbeat_interval_s,
@@ -1309,17 +1376,24 @@ int sleep_policy_suspend(void)
 
         if (sleep_aov_state_needs_heal(aov_state))
         {
-            /* The kernel only resumes on a mailbox timeout after three in a
-             * row, so this is the terminal state of a dead MCU. */
-            HAL_WARNING("sleep", "MCU did not answer %u mailbox timeouts in "
-                        "a row; disarming AOV until the next boot\n",
+            /* "timeout" is the terminal state of a dead mem-proxy MCU;
+             * "unsupported" is the alwayson handshake failure (a vendor MCU
+             * image without the A2B ENTER/READY protocol).  Either way AOV
+             * is disarmed for this boot. */
+            int alwayson = strcmp(aov_state, "unsupported") == 0;
+
+            HAL_WARNING("sleep", "AOV state=%s (%u timeout streak); "
+                        "disarming AOV until the next boot\n", aov_state,
                         sysfs_read_uint(AOV_TIMEOUT_STREAK_PATH));
             aov_healed = 1;
-            snprintf(aov_reason, sizeof(aov_reason), "mcu_unresponsive");
+            snprintf(aov_reason, sizeof(aov_reason), "%s",
+                alwayson ? "alwayson_unsupported" : "mcu_unresponsive");
             aov_active = 0;
             app_config.sleep_aov_mcu = false;
+            app_config.sleep_aov_mode = SLEEP_AOV_OFF;
             app_config.sleep_wake_interval_s = 60;
             (void)sysfs_write_uint(AOV_HEARTBEAT_WAKES_PATH, 0);
+            aov_reset_kernel_mode();
             (void)sysfs_write_str(AOV_PROXY_PATH, "0\n");
             FILE *marker = fopen(AOV_HEAL_MARKER_PATH, "w");
             if (marker)
@@ -1359,6 +1433,11 @@ int sleep_policy_aov_available(void)
     return aov_supported;
 }
 
+int sleep_policy_alwayson_available(void)
+{
+    return aov_supported && aov_alwayson_supported;
+}
+
 int sleep_policy_aov_keep_pipeline(void)
 {
     /*
@@ -1393,6 +1472,7 @@ void sleep_policy_api_json(char *out, size_t size)
 
     snprintf(out, size,
              "{\"enable\":%s,\"pmu_timer_wake\":%s,\"aov_mcu\":%s,"
+             "\"aov_mode\":\"%s\",\"mcu_alive_s\":%u,"
              "\"aov_keep_isp\":%s,\"usb_on_motion\":%s,"
              "\"fast_resume\":\"%s\","
              "\"usb_bound\":%s,\"usb_wait\":\"%s\",\"usb_wait_ms\":%u,"
@@ -1407,6 +1487,8 @@ void sleep_policy_api_json(char *out, size_t size)
              app_config.sleep_enable ? "true" : "false",
              app_config.sleep_pmu_timer_wake ? "true" : "false",
              app_config.sleep_aov_mcu ? "true" : "false",
+             sleep_aov_mode_name(app_config.sleep_aov_mode),
+             sysfs_read_uint(AOV_MCU_RUN_COUNT_PATH),
              app_config.sleep_aov_keep_isp ? "true" : "false",
              app_config.sleep_usb_on_motion ? "true" : "false",
              sleep_fast_resume_name(app_config.sleep_fast_resume),
@@ -1450,7 +1532,8 @@ void sleep_policy_status_json(char *out, size_t size)
 
     snprintf(out, size,
              "\"sleep\":{\"enabled\":%s,\"state\":\"%s\","
-             "\"pmu_timer\":%s,\"aov\":%s,\"aov_available\":%s,"
+             "\"pmu_timer\":%s,\"aov\":%s,\"aov_mode\":\"%s\","
+             "\"mcu_alive_s\":%u,\"aov_available\":%s,"
              "\"aov_state\":\"%s\",\"usb_on_motion\":%s,"
              "\"usb_bound\":%s,\"usb_wait\":\"%s\",\"usb_wait_ms\":%u,"
              "\"sd_off\":%s,\"sd_state\":\"%s\",\"sd_reason\":\"%s\","
@@ -1460,6 +1543,8 @@ void sleep_policy_status_json(char *out, size_t size)
              enabled ? "true" : "false", state_name(state),
              app_config.sleep_pmu_timer_wake ? "true" : "false",
              aov_active ? "true" : "false",
+             sleep_aov_mode_name(app_config.sleep_aov_mode),
+             sysfs_read_uint(AOV_MCU_RUN_COUNT_PATH),
              aov_supported ? "true" : "false", aov_state_name(),
              app_config.sleep_usb_on_motion ? "true" : "false",
              usb_host_bound() ? "true" : "false",

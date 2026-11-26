@@ -339,6 +339,7 @@ sleep:
   enable: false         # AOV is the default build profile; idle sleep stays opt-in
   pmu_timer_wake: true  # program the PMU timeout before suspend; required
   aov_mcu: true         # the -AOV idblock carries the MCU wake proxy
+  # aov_mode: alwayson  # AP-only pseudo-sleep experiment; needs the alwayson MCU image
   aov_keep_isp: true    # AOV: keep CSI/ISP streaming for the MCU while the AP sleeps
   usb_on_motion: false  # unbind the USB host before mem; bind it only on a motion wake
   usb_bind_timeout_ms: 2000 # wait for the sysfs bind/unbind to settle; 0 — no wait

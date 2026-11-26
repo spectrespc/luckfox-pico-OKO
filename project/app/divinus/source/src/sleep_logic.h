@@ -24,6 +24,26 @@ typedef enum {
 const char *sleep_fast_resume_name(sleep_fast_resume_mode mode);
 int sleep_fast_resume_from_name(const char *name, sleep_fast_resume_mode *mode);
 
+/* [sleep] aov_mode: off/proxy keep the existing mem path; alwayson is the
+ * experimental AP-only pseudo-suspend; bipc is reserved for the battery-IPC
+ * experiment and is not implemented in the AP-suspend branch.  The legacy
+ * aov_mcu=true maps to proxy. */
+typedef enum {
+    SLEEP_AOV_OFF = 0,
+    SLEEP_AOV_PROXY,
+    SLEEP_AOV_ALWAYSON,
+    SLEEP_AOV_BIPC
+} sleep_aov_mode;
+
+const char *sleep_aov_mode_name(sleep_aov_mode mode);
+int sleep_aov_mode_from_name(const char *name, sleep_aov_mode *mode);
+/* 1 only for the modes that need aov_mode/aov_mcu_heartbeat_s sysfs files;
+ * proxy/off must not write them (the product path stays byte-identical). */
+int sleep_aov_mode_needs_kernel_mode(sleep_aov_mode mode);
+int sleep_aov_mode_is_alwayson(sleep_aov_mode mode);
+int sleep_aov_mode_uses_proxy(sleep_aov_mode mode);
+int sleep_aov_mode_is_bipc(sleep_aov_mode mode);
+
 /* Strategy decisions, kept pure for tests/sleep_logic_test.c. */
 int sleep_fast_resume_teardown(sleep_fast_resume_mode mode);
 int sleep_fast_resume_park_aiq(sleep_fast_resume_mode mode);
@@ -39,13 +59,15 @@ int sleep_fast_resume_allowed(sleep_fast_resume_mode mode,
 unsigned int sleep_heartbeat_wakes(unsigned int heartbeat_s,
                                    unsigned int wake_s);
 
-/* Kernel states published in /sys/.../aov_state. */
+/* Kernel states published in /sys/.../aov_state.  Both the mem proxy and the
+ * AP-only path are covered ("heartbeat"/"alwayson_heartbeat"). */
 int sleep_aov_state_is_heartbeat(const char *state);
 int sleep_aov_state_is_timeout(const char *state);
 
 /* The kernel only returns to Linux on a mailbox timeout after
- * OKO_AOV_TIMEOUT_LIMIT timeouts in a row, so a resumed "timeout" means the
- * MCU is unusable and AOV must be disarmed for this boot. */
+ * OKO_AOV_TIMEOUT_LIMIT timeouts in a row; "unsupported" is the alwayson
+ * handshake failure (a vendor MCU image).  Both mean AOV must be disarmed
+ * for this boot. */
 int sleep_aov_state_needs_heal(const char *state);
 
 /* Whether a full resume must bring the USB host back.  With
