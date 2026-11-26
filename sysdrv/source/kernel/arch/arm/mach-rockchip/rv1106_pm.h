@@ -206,8 +206,20 @@
 #define PMU_RESUME_MAGIC		0x13579bdf
 
 /* mcu */
+#define RV1106_MBOX_A2B_INTEN		0x00
+#define RV1106_MBOX_A2B_STATUS		0x04
+#define RV1106_MBOX_A2B_CMD_0		0x08
 #define RV1106_MBOX_B2A_STATUS		0x2c
 #define RV1106_MBOX_B2A_CMD_0		0x30
+
+/*
+ * AP-only suspend handshake (oko-alwayson-sc230ai-ADC).  The AP keeps the
+ * MCU alive, so the A2B side tells the MCU when the ISP has been released
+ * and when the AP takes it back.
+ */
+#define RV1106_MBOX_CMD_ALWAYSON_ENTER	0x12345610
+#define RV1106_MBOX_CMD_ALWAYSON_EXIT	0x12345611
+#define RV1106_MBOX_CMD_MCU_READY	0x1234560e
 
 #define RV1106_HPMCU_MBOX_IRQ_AP	33
 

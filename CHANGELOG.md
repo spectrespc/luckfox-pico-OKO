@@ -25,7 +25,6 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 ## [Не выпущено]
 
 ### Добавлено
-
 - **`bench/live_video_check.py`: живая перенастройка VENC без обрыва RTSP.**
   Одна PyAV-сессия на всё испытание; `--mode rc` меняет bitrate/GOP/RC/FPS
   через `/api/mp4` и `/api/substream`, `--mode res` — размер при
@@ -61,6 +60,109 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   vendor does resize a region live (`Detach → GetAttr → SetAttr → Attach`,
   `video.c` 2102-2151). No snapshots; provenance lists sha256 of in-tree
   files; not part of the build.
+- **`research/`: charter ветки `feature/mcu-alwayson-bipc` (эксперименты A и D).**
+  Зафиксированы цель и границы двух вариантов always-on MCU: A — AP-only
+  suspend (AP в WFI, PMU FSM не запускается, HPMCU и домены живут) и D —
+  полный вендорский battery-IPC (AP off, MCU владеет ISP, wake через
+  fast/thunder boot). Для обоих — гипотезы, read-only гейты A0/D0, флаги
+  (`oko,aov-alwayson`/`oko,aov-bipc`, `aov_mode`,
+  `CONFIG_RV1106_HPMCU_FAST_WAKEUP`), критерии record & report, стоп-числа
+  >3 с / >150 мА и общие правила ветки. Ветка не мержится в `main`; сборка
+  и поведение `-AOV` не меняются.
+- **`research/`: the `feature/mcu-alwayson-bipc` charter (experiments A and D).**
+  Records the goal and scope of the two always-on MCU variants: A is the
+  AP-only suspend (the AP stays in WFI, the PMU FSM is not started, the HPMCU
+  and the domains stay alive) and D is the full vendor battery-IPC (AP off,
+  the MCU owns the ISP, wake-up through fast/thunder boot). Both list the
+  hypotheses, the read-only A0/D0 gates, the switches (`oko,aov-alwayson` /
+  `oko,aov-bipc`, `aov_mode`, `CONFIG_RV1106_HPMCU_FAST_WAKEUP`), the
+  record & report criteria, the >3 s / >150 mA stop numbers and the common
+  branch rules. The branch is not merged into `main`; the build and the `-AOV`
+  defaults are unchanged.
+
+- **`research/`: гейт A0 ветки `feature/mcu-alwayson-bipc` пройден.**
+  Подтверждено регистрами и кодом, что PMU FSM — единственный путь гашения
+  доменов: без `PMU_PWR_CON[0]` (`rv1106_pm.c:969-974,1063`) FSM не
+  запускается, `clock_suspend()` (`:733-778`) питание не снимает, а
+  `cpu_suspend_abort` (`arch/arm/kernel/sleep.S:90-96`) возвращает AP из
+  `wfi` без PMU-reset. Для alwayson mailbox SPI 33 надо включать до WFI
+  (сейчас `hpmcu_start()` вызывается после, `rv1106_pm.c:675`) и не
+  сбрасывать MCU повторно. Живой handshake в окне бодрствования подтверждён
+  артефактами 2026-11-17 (`70-265 -h-mbox-`, 0 timeouts при
+  `aov_keep_isp=1`); свежий замер счётчика meta 2026-11-26 не удался (AP не
+  вернулся, power cycle). Свободный GPIO0-пин формально есть, но схема
+  платы не в репозитории — wake-путь только mailbox.
+  Артефакт: `output/bench/aov-test/a0-20261126/`. Гейт A0 пройден,
+  A1..A4 разрешены; релизный гейт остаётся NO-GO.
+- **`research/`: the A0 gate of `feature/mcu-alwayson-bipc` passed.**
+  Registers and code confirm that the PMU FSM is the only domain power-down
+  path: without `PMU_PWR_CON[0]` (`rv1106_pm.c:969-974,1063`) the FSM is not
+  fetched, `clock_suspend()` (`:733-778`) gates clocks only, and
+  `cpu_suspend_abort` (`arch/arm/kernel/sleep.S:90-96`) returns the AP from
+  `wfi` without a PMU reset. For alwayson the mailbox SPI 33 must be enabled
+  before WFI (today `hpmcu_start()` runs after it, `rv1106_pm.c:675`) and the
+  MCU must not be reset again. The awake-window handshake is proven by the
+  2026-11-17 captures (`70-265 -h-mbox-`, 0 timeouts with
+  `aov_keep_isp=1`); the fresh meta-counter run on 2026-11-26 failed (the AP
+  did not return, power cycle). A GPIO0 pin is formally free, but the board
+  schematic is not in the repository, so the wake path is mailbox-only.
+  Artifact: `output/bench/aov-test/a0-20261126/`. The A0 gate passed,
+  A1..A4 are allowed; the release gate stays NO-GO.
+
+- **MCU: экспериментальная борда `oko-alwayson-sc230ai-ADC` (ветка
+  `feature/mcu-alwayson-bipc`).**
+  Копия `oko-wakeup-sc230ai-ADC` с `CONFIG_RT_USING_RK_ALWAYSON=y`; новый
+  символ Kconfig. Интеграционный патч вендорского
+  `applications/battery-ipc/stream.c` (обоснование — AP-only suspend:
+  вендорский образ паркуется в `wfi`, а AP в псевдо-сне MCU не
+  перезапускает) добавляет отдельный поток `isp_stream_alwayson()`:
+  ожидание A2B `0x12345610` (AP отпустил ISP) → `start_stream()` →
+  циклический fast-AE/MD без лимита 20 кадров → по MD `0x12345601`
+  (AP забирает ISP) или по A2B `0x12345611` → `stop_stream()` и снова
+  `0x1234560e` (ready). `fast_ae.c` под тем же символом отдаёт
+  `fast_ae_get_md()` и снимает лимит только у этой борды; остальные
+  сборки не меняются. `rtthread.bin` 119 404 Б ≤ окна `0x3c000`.
+  Дефолтный `-AOV`-профиль продолжает собирать `oko-wakeup-sc230ai-ADC`.
+- **MCU: the experimental `oko-alwayson-sc230ai-ADC` board (branch
+  `feature/mcu-alwayson-bipc`).**
+  A copy of `oko-wakeup-sc230ai-ADC` with `CONFIG_RT_USING_RK_ALWAYSON=y`
+  and a new Kconfig symbol. An integration patch to the vendor
+  `applications/battery-ipc/stream.c` (justified by the AP-only suspend:
+  the vendor image parks in `wfi`, while the pseudo-sleep AP never resets
+  the MCU) adds a separate `isp_stream_alwayson()` thread: wait for the A2B
+  `0x12345610` (the AP released the ISP), `start_stream()`, loop fast-AE/MD
+  without the 20-frame cap, then on MD send `0x12345601` (the AP takes the
+  ISP) or on the A2B `0x12345611` stop the stream and send `0x1234560e`
+  (ready) again. Under the same symbol `fast_ae.c` exposes
+  `fast_ae_get_md()` and lifts the frame cap only for this board; every
+  other build is unchanged. `rtthread.bin` is 119 404 B, below the
+  `0x3c000` window. The default `-AOV` profile still builds
+  `oko-wakeup-sc230ai-ADC`.
+
+- **`[sleep] aov_mode=alwayson`: экспериментальный AP-only pseudo-suspend
+  (ветка `feature/mcu-alwayson-bipc`).**
+  `oko_aov.h` получил состояния `alwayson_motion`/`alwayson_heartbeat` и
+  глобалы `oko_aov_alwayson`/`oko_aov_mcu_heartbeat_s`; sysfs `aov_mode`
+  (`proxy|alwayson`, только при DT `oko,aov-alwayson`) и
+  `aov_mcu_heartbeat_s` (RTC-алярм как watchdog, 0 = выкл). В
+  `rv1106_pm.c` ветка `rv1106_suspend_enter_alwayson()` не запускает PMU
+  FSM и не гасит домены: сокращённый all-on `clock_suspend()`,
+  `hpmcu_start()` только на первом arm, ожидание READY, A2B ENTER, WFI по
+  mailbox SPI 33, затем EXIT, ожидание READY и `clock_resume()`. В AOV DTS
+  добавлено объявление `oko,aov-alwayson`; дефолт остаётся `proxy`, профиль
+  `-AOV` и `main` не меняются. `./build.sh kernel` проходит.
+- **`[sleep] aov_mode=alwayson`: the experimental AP-only pseudo-suspend
+  (branch `feature/mcu-alwayson-bipc`).**
+  `oko_aov.h` gains the `alwayson_motion`/`alwayson_heartbeat` states and the
+  `oko_aov_alwayson`/`oko_aov_mcu_heartbeat_s` globals; sysfs `aov_mode`
+  (`proxy|alwayson`, gated by DT `oko,aov-alwayson`) and
+  `aov_mcu_heartbeat_s` (RTC alarm watchdog, 0 = off). In `rv1106_pm.c` the
+  `rv1106_suspend_enter_alwayson()` branch does not start the PMU FSM and
+  does not power the domains down: the vendor all-on `clock_suspend()`,
+  `hpmcu_start()` only on the first arm, a READY wait, A2B ENTER, WFI on
+  mailbox SPI 33, then EXIT, a READY wait and `clock_resume()`. The AOV DTS
+  declares `oko,aov-alwayson`; the default stays `proxy`, the `-AOV` profile
+  and `main` are unchanged. `./build.sh kernel` passes.
 - **`research/`: снимок AIGLASS_DEV_ENV (RV1106B/RV1103B IPC SDK V1.0.0).**
   Read-only копии `project/app/aov_sample` (`sample_comm_aov*_rv1106/rv1106b/rv1126`,
   `sample_aov_bind_test`, `sample_aov_npu_test`, `sample_aov_aiisp_iva_venc`,

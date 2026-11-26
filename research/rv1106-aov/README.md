@@ -531,6 +531,254 @@ dehai». Оставлены PDF/TRM, материалы отложенного I
 mcutool, LPMCU), медиа-грабли и soak-инструментация. Повторное снятие
 удалённых файлов не требуется; при необходимости — «Как обновить снимок».
 
+## Эксперимент A: AP-only suspend (псевдо-sleep)
+
+Ветка `feature/mcu-alwayson-bipc` от `main` (`bae0b1a16`, 2026-11-26).
+Продолжение закрытой ветки `feature/aov-mcu-alwayson-fastae`: её гейт S0
+показал, что непрерывный MCU-контур в `mem` на RV1106 невозможен (HPMCU
+в `VD_CORE`, код в DDR, OSC/PLL/VD_LOGIC снимаются). Эксперимент A меняет
+цель: не «MCU жив в `mem`», а «AP не уходит в `mem`, а стоит в WFI, пока
+включён режим alwayson»; PMU FSM не запускается, домены и такты остаются,
+HPMCU не перезапускается и продолжает fast-AE/MD.
+
+### Гипотезы A
+
+- **A-H1.** Без `PMU_PWR_CON[0].powermode_en` FSM не запускается:
+  `VD_CORE`, `VD_LOGIC`, `VDD_PMU`, DDR, OSC и PLL остаются под питанием
+  (TRM V0.3 §7.3.2 «Operation Mode», §7.6.1). Программные гейты тактов
+  (`clock_suspend`) питание не снимают.
+- **A-H2.** WFI возвращается по любому pending IRQ, если линия заранее
+  включена в GIC и адресована CPU; mailbox HPMCU (SPI 33) и arch timer
+  годятся как источник пробуждения. Критично: `hpmcu_start()` не должен
+  делать SFTRST на каждом цикле, иначе MCU перезапускается и теряет
+  состояние.
+- **A-H3.** Сокращённый `clock_suspend` (оставить CORECRU, PMUCRU с GPIO0/
+  I2C1/HPTIMER, VICRU) сохраняет ISP/сенсор в окне псевдо-сна; цена —
+  полка выше `mem` (ориентир record: ≤150 мА @5 В, стоп-число).
+- **A-H4.** fast-AE/MD успевает в окне; MD → mailbox → `/api/status` awake →
+  JPEG ≤3 с.
+
+### Гейт A0 (read-only, код не меняется)
+
+1. Подтвердить по TRM/коду, что PMU FSM — единственный путь гашения доменов,
+   и без `powermode_en` тракт `cpu_do_idle()` домены не гасит.
+2. Подтвердить механику WFI-wake (GIC pending IRQ, mailbox SPI 33, arch
+   timer/HPTIMER) и зафиксировать на DUT, что MCU-счётчик в shared meta
+   растёт между handshake в окне бодрствования (без выводов про `mem`).
+3. Сверить свободный PMUIO/GPIO0-пин; если схемы нет — фиксировать «только
+   mailbox-путь».
+
+Гейт пройден, если псевдо-suspend описан регистрами и строками кода. Иначе
+фаза A останавливается, отчёт владельцу.
+
+### A0: результат (2026-11-26) — гейт пройден
+
+**1. FSM — единственный путь гашения доменов.** TRM V0.3 §7.3.2 (p. 261) и
+§7.6.1 (p. 279): low power mode начинается только после
+`PMU_PWR_CON[0] = 1`; бит сам сбрасывается при входе FSM (p. 263). В awake
+на DUT `PMU_PWR_CON = 0x4e` (бит 0 = 0), `PMU_GLB_POWER_STS = 0`,
+`PMU_CRU_PWR_CON0 = 0`. В коде `pmu_sleep_config()` собирает
+`PWRMODE_EN` (`rv1106_pm.c:969-974`) и пишет его на `:1063`; он же
+выставляет `OSC_DIS`/`INPUT_CLAMP`/`POWER_OFF` (`:995-1002`),
+DDR self-refresh (`:1015-1024`) и PLL power-down (`:1026-1031`).
+`clock_suspend()` (`:733-778`) пишет только гейты тактов, питание не
+трогает, а `rockchip_lpmode_enter()` — это `cpu_do_idle()`
+(`:1335-1344`). Вывод: без `pmu_sleep_config()`/`soc_sleep_config()` FSM не
+запускается и домены не гасятся.
+
+**2. WFI-wake без FSM.** `cpu_suspend_abort` (`arch/arm/kernel/sleep.S:90-96`)
+нормально разворачивает вызов, когда suspend-функция возвращает 1 после
+`wfi`; PMU-reset для возврата не нужен. Mailbox — SPI 33: сегодня
+`hpmcu_start()` (`:646-667`) включает её в GIC, но вызывается уже после
+WFI (`hpmcu_fast_wkup()`, `:675`), поэтому на границе WFI SPI 33 выключена
+(`GICD_ISENABLER1 = 0x08602aa0` в снимке, `0x08002aa0` в
+`output/bench/aov-test/gicdiag-wfi-20261117.md`). В alwayson линию надо
+включить до WFI, а `hpmcu_start()` сделать идемпотентным (SFTRST только на
+первом arm). Команда mailbox уже разбирается: `B2A_STATUS`/`B2A_CMD_0`,
+`AP_SUSPEND` → quiet, остальное → motion (`:690-730`); MCU-борда
+`oko-wakeup-sc230ai-ADC` (`RT_USING_RK_AOV=y`, `defconfig:361`) идёт по
+ветке `wakeup_param` в `stream.c:560-644` и шлёт `CMD_AP_RESUME`/
+`CMD_AP_SUSPEND`.
+
+**Живое доказательство в окне бодрствования.** С `aov_keep_isp=1` захваты
+2026-11-17 дают `98 -h-wait- / 70 -h-mbox- / 0 -h-timeout-`
+(`gicdiag-wfi-20261117.md`) и `344/265/0` за 120 с
+(`quiet-differential-20261117.md`), `-h-mbox-` через ~0.2-0.35 с; с
+`aov_keep_isp=0` — `7/0/7`, то есть без кадров MCU не отвечает. Это
+доказывает жизнь MCU и mailbox-handshake в awake, но ничего не говорит про
+`mem`. Свежая попытка замера счётчика meta (`0x1001c10`,
+`ae_wakeup_mode=1`, wake 5 с) 2026-11-26 не удалась: AP не вернулся, DUT
+снят power cycle, счётчик не прочитан; подробности и восстановление —
+`output/bench/aov-test/a0-20261126/measurements.md`. Гейт опирается на
+регистровый разбор, а не на этот замер.
+
+**3. Свободный пин.** В продукте `i2c1` и `uart0` выключены
+(`rv1106g-luckfox-pico-pro-max.dts:115`, `...-sc230ai.dts:131`,
+`rv1106.dtsi:969`), потребителей `gpio0` в board-DTS нет; `gpio-keys`/
+`wakeup-source` есть только в EVB-DTS. Линии GPIO0_A2..A6 формально
+свободны, но схема Pico Pro Max в репозиторий не входит — по плану
+wake-путь фиксируется как **только mailbox**.
+
+**Вывод A0.** Гейт пройден по регистрам/коду для вопросов 1-2; вопрос 3
+деградирован до mailbox-only. A1..A4 разрешены. Обязательные условия:
+не вызывать `pmu_sleep_config()`/`soc_sleep_config()`/`plls_suspend()`,
+держать FSM выключенным, вооружить SPI 33 до WFI, не сбрасывать MCU
+повторно и не парковать его в `wfi`. Релизный гейт остаётся **NO-GO**.
+
+### A1: MCU-борда `oko-alwayson-sc230ai-ADC` (2026-11-26)
+
+Копия `oko-wakeup-sc230ai-ADC` (`board.c`/`board.h`/`iomux.*` не менялись).
+Отличия defconfig: `CONFIG_RT_BOARD_NAME="oko-alwayson-sc230ai-ADC"` и новый
+символ `CONFIG_RT_USING_RK_ALWAYSON=y`; остальное (ISP 0x1060000, meta
+0x1000000, `RT_USING_RK_AOV=y`, UART2-консоль) как у wakeup-борды. Символ
+объявлен в `applications/Kconfig` (`depends on RT_USING_RK_BATTERY_IPC` и
+`RT_USING_RK_AOV`).
+
+Интеграционный патч (`applications/battery-ipc/stream.c`, обоснование — в
+коммите): под `RT_USING_RK_ALWAYSON` добавлен отдельный контур
+`isp_stream_alwayson()`, который создаётся своим потоком и не блокирует
+init-поток RT-Thread. Протокол A2B/B2A:
+
+| Направление | Команда | Значение | Смысл |
+|---|---|---|---|
+| MCU → AP | `CMD_MCU_ALWAYSON_READY` | `0x1234560e` | mailbox готов, ISP/сенсор припаркованы |
+| AP → MCU | `CMD_AP_ALWAYSON_ENTER` | `0x12345610` | AP отпустил ISP, можно стартовать поток |
+| MCU → AP | `CMD_AP_RESUME` | `0x12345601` | MD, AP забирает ISP |
+| AP → MCU | `CMD_AP_ALWAYSON_EXIT` | `0x12345611` | AP резюмится, поток остановить |
+
+Контур: ждать `ENTER` → `start_stream()` → цикл `rt_thread_sleep(500/fps)`
+с опросом `A2B_STATUS`/`A2B[0].CMD` и `md_flag`; MD отправляется только
+после сходимости AE (`isae_match()`/`isae_over_range()`) и одного тихого
+кадра, чтобы стартовый `g_ae_md=1` не будил AP; по `EXIT`/MD —
+`stop_stream()` и снова `READY`. `fast_ae.c` под тем же символом поднимает
+`g_fastae_max_run_frame` до `0x7fffffff` (лимит 20 кадров остаётся у всех
+остальных борд) и отдаёт `fast_ae_get_md()`; для прочих сборок код
+байт-в-байт прежний. Лимит `fast_ae.c:111` снят только под новым символом,
+как требует план.
+
+Сборка: `tools/native/build_hpmcu.sh oko-alwayson-sc230ai-ADC` →
+`output/out/mcu_out/rtthread.bin` 119 404 Б (окно idblock-reserved
+`0x3c000` = 245 760 Б). Комментарий в `build_hpmcu.sh` про «512K idblock»
+исправлен на 1 МиБ. Дефолтный профиль `-AOV` по-прежнему собирает
+`oko-wakeup-sc230ai-ADC`; alwayson-образ выбирается отдельно для
+эксперимента, поэтому `main` и продуктовый сон не меняются.
+
+### A2: ядро — режим alwayson (2026-11-26)
+
+`oko_aov.h`: добавлены состояния `OKO_AOV_ALWAYSON_MOTION`/
+`OKO_AOV_ALWAYSON_HEARTBEAT` и глобалы `oko_aov_alwayson` /
+`oko_aov_mcu_heartbeat_s` (в `.data`, переживают pseudo-sleep). Весь интерфейс
+живёт под `CONFIG_RV1106_HPMCU_FAST_WAKEUP`; при выключенном конфиге это
+стабы, а ветка alwayson никогда не активна.
+
+`rockchip_pm_config.c`: sysfs `aov_mode` (`proxy|alwayson`) и
+`aov_mcu_heartbeat_s` (0 = выключен, ≤86400). `alwayson` принимается только
+при DT `oko,aov-alwayson` и объявленном `oko,aov-mcu`; иначе `-EOPNOTSUPP`.
+`aov_wakeproxy` остаётся отдельным arm-флагом, поэтому `main`-путь и
+`aov_mcu=proxy` не меняются. В AOV-DTS (`rv1106g-luckfox-pico-pro-max-sc230ai-
+aov.dts`) добавлено `oko,aov-alwayson`; это только объявление
+возможности — дефолт остаётся `proxy`.
+
+`rv1106_pm.c`: в начале `rv1106_suspend_enter()` стоит runtime-гейт
+`oko_aov_enabled && oko_aov_alwayson`; при нём вызывается отдельный
+`rv1106_suspend_enter_alwayson()`, который **не** вызывает
+`pmu_sleep_config()`/`soc_sleep_config()`/`plls_suspend()`/`gpio_config()` и
+не гасит домены. Последовательность:
+
+1. `clock_suspend()` — вендорский all-on набор гейтов (в этой SoC
+   `CLK_GATE_SET_TO_DISABLE`: 0 = такт включён), чтобы MCU-ISP имел такты;
+   `clock_resume()` восстанавливает состояние AP **после** того, как MCU
+   припарковался.
+2. `hpmcu_start_alwayson()`: SFTRST/boot-адрес — только на первом arm;
+   повторные входы лишь включают SPI 33 в GIC и снимают reset.
+3. Ожидание `CMD_MCU_ALWAYSON_READY` (1 с); чужой вендорский MCU даёт
+   `-ao-unsupported-`, AP не засыпает.
+4. A2B `CMD_AP_ALWAYSON_ENTER`, затем `cpu_do_idle()` — WFI без PMU FSM.
+5. Пробуждение: сначала читается `B2A_STATUS`/`B2A_CMD` (`CMD_AP_RESUME` →
+   `alwayson_motion`, иначе `alwayson_heartbeat`), затем A2B
+   `CMD_AP_ALWAYSON_EXIT`, ожидание READY (≤0.5 с) и `clock_resume()`.
+
+WFI-wake — mailbox SPI 33 через `gic_irq_en()` (как в вендорском
+`hpmcu_start`); `enable_irq_wake()` не используется, потому что у SPI 33 нет
+Linux `irq_desc` — вендорский путь работает с GIC напрямую. Watchdog
+`aov_mcu_heartbeat_s` реализован RTC-алярмом в `.prepare`/`.finish`
+(SPI 130 — единственная таймерная линия, которую GIC держит включённой на
+границе WFI по `gicdiag-wfi-20261117.md`); без алярма AP спит до mailbox.
+Two-tier `aov_heartbeat_wakes` в alwayson не применяется: каждый heartbeat —
+полный возврат в userspace, чтобы divinus проверил MCU.
+
+Сокращённый набор гейтов из плана отложен: полярность `CLK_GATE_SET_TO_
+DISABLE` делает вендорский `clock_suspend()` не «гашением», а all-on, и
+первый alwayson-образ использует именно его; точечное гашение — оптимизация
+A4 по замеру полки. Сборка: `./build.sh kernel` — успешно, DTB AOV содержит
+`oko,aov-mcu` и `oko,aov-alwayson`.
+
+### Флаги и совместимость A
+
+- DT `oko,aov-alwayson` (только профиль `-AOV`), sysfs `aov_mode`
+  (`proxy|alwayson`), ключ divinus `[sleep] aov_mode`
+  (`off|proxy|alwayson|bipc`, legacy `aov_mcu=true` = `proxy`).
+- Весь код под `CONFIG_RV1106_HPMCU_FAST_WAKEUP` + DT + mode; выключенный
+  флаг = поведение побайтно как `main`.
+
+### Критерии A (record & report)
+
+Стабильные wake-циклы без регрессий KI-071/KI-078/KI-080; латентность
+MD→`/api/status` и →JPEG, полка @5 В, счётчик MCU в meta; soak 60 мин ≥20
+MD-инъекций; жёсткие стопы — >3 с latency и >150 мА после трёх итераций.
+
+## Эксперимент D: battery-IPC (AP off + fast boot)
+
+Полный вендорский battery-IPC: AP выключается, ISP и сенсор остаются у
+живого MCU, AP поднимается по событию через fast/thunder boot. Это не
+handover на границе сна, а смена архитектуры: AP — гость, MCU — хозяин
+камеры.
+
+### Гипотезы D
+
+- **D-H1.** HPMCU переживает выключение A7 (cluster off / reset только
+  CPU), потому что он в `VD_CORE` и имеет отдельный hold/reset.
+- **D-H2.** AP будится из off фронтом GPIO0 (пин PMUIO, `wakeup_gpio_int_en`)
+  или PMU `wakeup_rst_ena`/timeout; mailbox-путь для off не годится.
+- **D-H3.** ISP можно передавать между MCU и AP по протоколу A2B mailbox +
+  `memory-region-thunderboot`; при boot AP забирает ISP, при off — отдаёт.
+- **D-H4.** Бюджет boot SPL→kernel→divinus→первый кадр ≤3 с (стоп-число).
+
+### Гейт D0 (read-only)
+
+1. Выживает ли HPMCU при A7-off.
+2. Механизм wake AP из off (GPIO0-фронт vs PMU reset/timeout), конфиг-матрица.
+3. Протокол владения ISP на boot/off и тайминги.
+4. Бюджет boot по существующим TB-артефактам.
+
+Ответы оформляются таблицей «механизм — регистр/строка — вердикт». Без
+положительных ответов 1–3 фаза D не начинается.
+
+### Флаги и профиль D
+
+DT `oko,aov-bipc`, sysfs `aov_mode=bipc`, `[sleep] aov_mode: bipc`, профиль
+`...-SC230AI-BIPC.mk` (layout AOV 1M idblock, divinus, UBIFS), MCU-борда
+`oko-bipc-sc230ai-ADC`, U-Boot TB-фрагменты — отдельными обоснованными
+интеграционными патчами.
+
+### Критерии D (record & report)
+
+Latency MD→status и status→JPEG отдельно, полка @5 В, soak 60 мин ≥20
+событий, регрессии KI-071/KI-078/KI-080; стоп >3 с и >150 мА; откат
+прошивки из `output/bench/backup/`.
+
+## Общие правила ветки
+
+- Ветка не мержится в `main`; `main` и дефолты `-AOV` не меняются.
+- Вендорский код (`sysdrv/source/mcu`, `project/app/rkipc`, U-Boot TB) —
+  только справочник; интеграционные патчи — с обоснованием в коммите и
+  записью в CHANGELOG.
+- Бинарники MCU (`rtthread.bin/.elf/.map`, `.config`) не коммитятся.
+- Порядок: A0 → A1..A4 → D0 → D1..D5; каждый этап — коммит с документацией.
+- Стоп-правила: гейт без регистра/строки кода не пройден; AP не грузится с
+  бэкапом idblock — остановка и восстановление; повтор KI-071 — power cycle,
+  затем только с `sd_off=1`, при повторяемости — стоп ветки.
+
 ## Проверенные факты
 
 ### В дереве OKO

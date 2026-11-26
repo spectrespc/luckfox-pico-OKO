@@ -9,6 +9,7 @@
 #include <linux/math64.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
+#include <linux/rtc.h>
 #include <linux/suspend.h>
 #include <linux/mfd/syscon.h>
 
@@ -730,6 +731,218 @@ static int hpmcu_fast_wkup(void)
 	return 0;
 }
 
+/*
+ * OKO AP-only suspend (pseudo-sleep).
+ *
+ * The normal mem path programs the PMU FSM (PMU_PWR_CON[0]), which powers
+ * down VD_LOGIC and resets the HPMCU on every wake.  The alwayson path keeps
+ * the FSM off: the AP stays in WFI with the domains powered, the MCU keeps
+ * the ISP/SC230AI and only the mailbox IRQ (or the RTC heartbeat) ends WFI.
+ * hpmcu_start() must run exactly once, otherwise the MCU state is lost.
+ */
+static void clock_suspend(void);
+static void clock_resume(void);
+
+static bool hpmcu_alwayson_armed;
+
+static void hpmcu_start_alwayson(void)
+{
+	if (!hpmcu_alwayson_armed) {
+		hpmcu_start();
+		hpmcu_alwayson_armed = true;
+		return;
+	}
+
+	/*
+	 * The MCU is already alive and parked on the A2B handshake.  Enable
+	 * the mailbox line and make sure the reset is deasserted, but do not
+	 * touch SFTRST: a reset would restart RT-Thread and drop the ISP.
+	 */
+	gic_irq_en(RV1106_HPMCU_MBOX_IRQ_AP);
+	writel(0x1e0000, corecru_base + RV1106_COERCRU_SFTRST_CON(1));
+	dsb(sy);
+}
+
+static int rv1106_suspend_enter_alwayson(void)
+{
+	u32 cmd = 0;
+	int waited_us;
+	bool got = false;
+
+	rkpm_printstr("rv1106 alwayson enter\n");
+	/*
+	 * The vendor clock_suspend() writes 0 to every gate bit, which with
+	 * CLK_GATE_SET_TO_DISABLE means "clock on".  The MCU ISP driver relies
+	 * on that state in the mem flow, so keep the same all-on set while the
+	 * MCU owns the ISP; clock_resume() restores the AP state after the MCU
+	 * has parked again.  Fine-grained gating is a later power optimisation.
+	 */
+	clock_suspend();
+	hpmcu_start_alwayson();
+	gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+
+	/* The alwayson MCU announces itself before it accepts ENTER. */
+	rkpm_printstr("-ao-ready-");
+	for (waited_us = 0; waited_us < 1000000; waited_us += 100) {
+		if (is_hpmcu_mbox_int()) {
+			got = true;
+			break;
+		}
+		rkpm_raw_udelay(100);
+	}
+	if (!got) {
+		rkpm_printstr("-ao-timeout-\n");
+		hpmcu_alwayson_armed = false;
+		oko_aov_set_state(OKO_AOV_TIMEOUT);
+		return -EAGAIN;
+	}
+
+	cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
+	writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
+	gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+	if (cmd != RV1106_MBOX_CMD_MCU_READY) {
+		/*
+		 * A vendor (mem-only) MCU does not know the handshake.  Fail
+		 * the suspend instead of silently sleeping on an image that
+		 * will power the ISP down under us.
+		 */
+		rkpm_printstr("-ao-unsupported-\n");
+		hpmcu_alwayson_armed = false;
+		oko_aov_set_state(OKO_AOV_UNSUPPORTED);
+		return -EOPNOTSUPP;
+	}
+
+	/* Hand the ISP to the MCU and enter WFI without the PMU FSM. */
+	writel(RV1106_MBOX_CMD_ALWAYSON_ENTER, mbox_base + RV1106_MBOX_A2B_CMD_0);
+	writel(BIT(0), mbox_base + RV1106_MBOX_A2B_STATUS);
+	dsb(sy);
+	oko_aov_set_state(OKO_AOV_ARMED);
+
+	rkpm_printstr("-ao-wfi-\n");
+	cpu_do_idle();
+	rkpm_printstr("-ao-wake-\n");
+
+	if (is_hpmcu_mbox_int()) {
+		cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
+		writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
+		gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+		if (cmd == RV1106_MBOX_CMD_AP_RESUME)
+			oko_aov_set_state(OKO_AOV_ALWAYSON_MOTION);
+		else
+			oko_aov_set_state(OKO_AOV_ALWAYSON_HEARTBEAT);
+	} else {
+		/* RTC watchdog or another wake source; let divinus check. */
+		oko_aov_set_state(OKO_AOV_ALWAYSON_HEARTBEAT);
+	}
+
+	/* The AP is resuming and takes the ISP back. */
+	writel(RV1106_MBOX_CMD_ALWAYSON_EXIT, mbox_base + RV1106_MBOX_A2B_CMD_0);
+	writel(BIT(0), mbox_base + RV1106_MBOX_A2B_STATUS);
+	dsb(sy);
+
+	/*
+	 * Wait for the MCU to stop the sensor stream and send READY before
+	 * restoring the AP clock state; restoring it under a live ISP stream
+	 * can gate the ISP clocks the MCU is still using.
+	 */
+	got = false;
+	for (waited_us = 0; waited_us < 500000; waited_us += 100) {
+		if (is_hpmcu_mbox_int()) {
+			got = true;
+			break;
+		}
+		rkpm_raw_udelay(100);
+	}
+	if (got) {
+		writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
+		gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+	}
+
+	clock_resume();
+	if (!got)
+		rkpm_printstr("-ao-no-ready-\n");
+
+	return 0;
+}
+
+/*
+ * The RTC alarm is the only always-on timer line the GIC keeps enabled at
+ * the WFI boundary (SPI 130), so it is the heartbeat watchdog when the MCU
+ * sends nothing.  0 disables the watchdog.  The alarm is programmed from
+ * .prepare, where sleeping RTC calls are still allowed.
+ */
+static struct rtc_device *oko_aov_rtc;
+
+static int rv1106_alwayson_rtc_arm(u32 seconds)
+{
+	struct rtc_wkalrm alarm;
+	struct rtc_time tm;
+	time64_t now;
+	int ret;
+
+	if (!seconds)
+		return 0;
+
+	if (!oko_aov_rtc) {
+		oko_aov_rtc = rtc_class_open("rtc0");
+		if (!oko_aov_rtc)
+			return -ENODEV;
+	}
+
+	ret = rtc_read_time(oko_aov_rtc, &tm);
+	if (ret)
+		return ret;
+
+	now = rtc_tm_to_time64(&tm);
+	rtc_time64_to_tm(now + seconds, &tm);
+
+	memset(&alarm, 0, sizeof(alarm));
+	alarm.enabled = 1;
+	alarm.time = tm;
+	ret = rtc_set_alarm(oko_aov_rtc, &alarm);
+	if (ret)
+		return ret;
+
+	return rtc_alarm_irq_enable(oko_aov_rtc, 1);
+}
+
+static void rv1106_alwayson_rtc_disarm(void)
+{
+	if (!oko_aov_rtc)
+		return;
+
+	rtc_alarm_irq_enable(oko_aov_rtc, 0);
+}
+
+static bool rv1106_alwayson_active(void)
+{
+	return IS_ENABLED(CONFIG_RV1106_HPMCU_FAST_WAKEUP) &&
+	       READ_ONCE(oko_aov_enabled) && READ_ONCE(oko_aov_alwayson);
+}
+
+static int rv1106_suspend_prepare_alwayson(void)
+{
+	u32 seconds;
+	int ret;
+
+	if (!rv1106_alwayson_active())
+		return 0;
+
+	seconds = READ_ONCE(oko_aov_mcu_heartbeat_s);
+	ret = rv1106_alwayson_rtc_arm(seconds);
+	if (ret)
+		pr_warn("oko-alwayson: RTC heartbeat %u s not armed (%d)\n",
+			seconds, ret);
+
+	return 0;
+}
+
+static void rv1106_suspend_finish_alwayson(void)
+{
+	if (rv1106_alwayson_active())
+		rv1106_alwayson_rtc_disarm();
+}
+
 static void clock_suspend(void)
 {
 	int i;
@@ -1345,6 +1558,9 @@ static int rockchip_lpmode_enter(unsigned long arg)
 
 static int rv1106_suspend_enter(suspend_state_t state)
 {
+	if (rv1106_alwayson_active())
+		return rv1106_suspend_enter_alwayson();
+
 	rkpm_printstr("rv1106 enter sleep\n");
 
 	slp_cfg = rockchip_get_cur_sleep_config();
@@ -1615,6 +1831,8 @@ static int __init rv1106_suspend_init(struct device_node *np)
 
 static const struct platform_suspend_ops rv1106_suspend_ops = {
 	.enter   = rv1106_suspend_enter,
+	.prepare = rv1106_suspend_prepare_alwayson,
+	.finish  = rv1106_suspend_finish_alwayson,
 	.valid   = suspend_valid_only_mem,
 };
 

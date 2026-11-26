@@ -67,6 +67,10 @@
 	/* Enables aov_wakeproxy/aov_state; without it the kernel still exposes
 	 * the attributes but reports "unsupported" and refuses to arm. */
 	oko,aov-mcu;
+	/* Advertises the experimental AP-only pseudo-suspend (aov_mode=
+	 * alwayson).  It is off by default: divinus must select the mode, and
+	 * the idblock must carry the oko-alwayson-sc230ai-ADC image. */
+	oko,aov-alwayson;
 };
 /*
  * Vendor AOV reference (rv1106g-evb2-v12-aov-spi-nor.dts) keeps the CIF pipe

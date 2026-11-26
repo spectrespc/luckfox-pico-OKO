@@ -24,6 +24,8 @@ enum oko_aov_state {
 	OKO_AOV_MOTION,
 	OKO_AOV_TIMEOUT,
 	OKO_AOV_HEARTBEAT,
+	OKO_AOV_ALWAYSON_MOTION,
+	OKO_AOV_ALWAYSON_HEARTBEAT,
 };
 
 /*
@@ -41,6 +43,13 @@ extern u32 oko_aov_state;
 extern u32 oko_aov_heartbeat_wakes;
 extern u32 oko_aov_quiet_wakes;
 extern u32 oko_aov_timeout_streak;
+/*
+ * AP-only suspend (pseudo-sleep): the AP stays in WFI, the PMU FSM is not
+ * started, and the MCU keeps the ISP.  The mode is armed separately from the
+ * mem wake proxy so the two paths cannot be mixed by accident.
+ */
+extern bool oko_aov_alwayson;
+extern u32 oko_aov_mcu_heartbeat_s;
 
 static inline void oko_aov_set_state(enum oko_aov_state state)
 {
@@ -57,6 +66,8 @@ static u32 oko_aov_state __maybe_unused;
 static u32 oko_aov_heartbeat_wakes __maybe_unused;
 static u32 oko_aov_quiet_wakes __maybe_unused;
 static u32 oko_aov_timeout_streak __maybe_unused;
+static bool oko_aov_alwayson __maybe_unused;
+static u32 oko_aov_mcu_heartbeat_s __maybe_unused;
 
 static inline void oko_aov_set_state(enum oko_aov_state state)
 {

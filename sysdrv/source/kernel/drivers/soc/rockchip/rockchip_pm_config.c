@@ -20,6 +20,7 @@
 #include <linux/rockchip/oko_aov.h>
 #include <linux/rockchip/rockchip_pm_config.h>
 #include <linux/rockchip/rockchip_sip.h>
+#include <linux/string.h>
 #include <linux/suspend.h>
 #include <dt-bindings/input/input.h>
 #include <../drivers/regulator/internal.h>
@@ -103,7 +104,17 @@ u32 oko_aov_quiet_wakes;
 EXPORT_SYMBOL_GPL(oko_aov_quiet_wakes);
 u32 oko_aov_timeout_streak;
 EXPORT_SYMBOL_GPL(oko_aov_timeout_streak);
+/*
+ * AP-only suspend: stay in WFI with the PMU FSM off, so the MCU keeps the
+ * ISP/SC230AI and the AP returns on the mailbox IRQ or the RTC heartbeat.
+ * Disabled by default; the DT property only advertises the capability.
+ */
+bool oko_aov_alwayson;
+EXPORT_SYMBOL_GPL(oko_aov_alwayson);
+u32 oko_aov_mcu_heartbeat_s;
+EXPORT_SYMBOL_GPL(oko_aov_mcu_heartbeat_s);
 static bool oko_aov_supported;
+static bool oko_aov_alwayson_supported;
 
 static const char * const oko_aov_state_name[] = {
 	[OKO_AOV_OFF] = "off",
@@ -113,6 +124,8 @@ static const char * const oko_aov_state_name[] = {
 	[OKO_AOV_MOTION] = "motion",
 	[OKO_AOV_TIMEOUT] = "timeout",
 	[OKO_AOV_HEARTBEAT] = "heartbeat",
+	[OKO_AOV_ALWAYSON_MOTION] = "alwayson_motion",
+	[OKO_AOV_ALWAYSON_HEARTBEAT] = "alwayson_heartbeat",
 };
 
 static ssize_t aov_wakeproxy_show(struct device *dev,
@@ -142,6 +155,68 @@ static ssize_t aov_wakeproxy_store(struct device *dev,
 	return count;
 }
 static DEVICE_ATTR_RW(aov_wakeproxy);
+
+/*
+ * Always-on mode selector.  `proxy` is the existing mem wake proxy (the
+ * default); `alwayson` is the AP-only pseudo-suspend and is accepted only
+ * when the DT declares oko,aov-alwayson and the MCU image supports the A2B
+ * handshake.
+ */
+static ssize_t aov_mode_show(struct device *dev,
+			     struct device_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%s\n",
+		       READ_ONCE(oko_aov_alwayson) ? "alwayson" : "proxy");
+}
+
+static ssize_t aov_mode_store(struct device *dev,
+			      struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	if (sysfs_streq(buf, "proxy")) {
+		WRITE_ONCE(oko_aov_alwayson, false);
+		return count;
+	}
+
+	if (sysfs_streq(buf, "alwayson")) {
+		if (!oko_aov_supported || !oko_aov_alwayson_supported)
+			return -EOPNOTSUPP;
+		WRITE_ONCE(oko_aov_alwayson, true);
+		return count;
+	}
+
+	return -EINVAL;
+}
+static DEVICE_ATTR_RW(aov_mode);
+
+/*
+ * RTC watchdog for the pseudo-sleep: 0 disables it, otherwise the AP wakes
+ * from WFI after this many seconds even when the MCU sends nothing.  The
+ * value is consumed by the rv1106 alwayson suspend path.
+ */
+static ssize_t aov_mcu_heartbeat_s_show(struct device *dev,
+					struct device_attribute *attr,
+					char *buf)
+{
+	return sprintf(buf, "%u\n", READ_ONCE(oko_aov_mcu_heartbeat_s));
+}
+
+static ssize_t aov_mcu_heartbeat_s_store(struct device *dev,
+					 struct device_attribute *attr,
+					 const char *buf, size_t count)
+{
+	unsigned int value;
+
+	if (kstrtouint(buf, 0, &value))
+		return -EINVAL;
+	if (value > 86400)
+		return -EINVAL;
+
+	WRITE_ONCE(oko_aov_mcu_heartbeat_s, value);
+
+	return count;
+}
+static DEVICE_ATTR_RW(aov_mcu_heartbeat_s);
 
 /*
  * Tier 2 period in quiet cycles: divinus writes heartbeat_interval_s /
@@ -651,7 +726,13 @@ static int pm_config_probe(struct platform_device *pdev)
 		oko_aov_set_state(OKO_AOV_UNSUPPORTED);
 		dev_info(&pdev->dev, "AOV MCU is not declared; aov_wakeproxy is disabled\n");
 	}
+	oko_aov_alwayson_supported =
+		of_property_read_bool(pdev->dev.of_node, "oko,aov-alwayson");
+	if (!oko_aov_alwayson_supported)
+		dev_info(&pdev->dev, "AOV alwayson is not declared; aov_mode is proxy-only\n");
 	if (device_create_file(&pdev->dev, &dev_attr_aov_wakeproxy) ||
+	    device_create_file(&pdev->dev, &dev_attr_aov_mode) ||
+	    device_create_file(&pdev->dev, &dev_attr_aov_mcu_heartbeat_s) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_state) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_heartbeat_wakes) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_quiet_wakes) ||
