@@ -768,9 +768,21 @@ enter`, `-ao-ready-`, баннер MCU, `-ao-wfi-`). Первый прогон �
 `-ao-wake-0x00000001-0x12345601`. То есть **mailbox-пробуждение работает**,
 и MCU-контур стартует.
 
-**Что не подтвердилось.** `stop_stream()`/`stop_ae()` на MCU занимает
-~12 с (не 3); AP ждал READY 10 с, получил `-ao-no-ready-` и вернулся, а MCU
-прислал READY уже после этого. Handover остаётся >3 с и не принят.
+**Handover: причина 10 с и фикс.** Сам `stop_ae()` завершается за ~14
+тиков (<15 мс). 10 с давал `ISP_STREAM_OFF` с `is_force=false`: вендорская
+AOV-ветка ждёт MD-кадры. В alwayson теперь `is_force=true` — стоп <1 мс,
+READY сразу. Первый `hpmcu_start()` поднимает RT-Thread ~5 с, поэтому окно
+первого READY увеличено до 6 с; повторные arm'ы READY не ждут
+(`-ao-no-ready-wait-`) и не получают `-ao-timeout-` из-за уже прочитанного
+READY. На DUT прошли 4 цикла подряд:
+`-ao-enter → stream on → -ao-wake → stop <1 мс → READY → -ao-keep-clocks-`.
+
+**AP resume — оставшийся блокер.** `fast_resume=exec` после wake занимает
+~22 с (медиа/AIQ поднимаются заново); `live`/`aiq` дают шторм
+`rkcif-mipi-lvds: csi size err`: AP держит CSI/ISP, а MCU их
+переинициализирует. `aov_keep_isp=true` — правильный режим (вендорский
+keep-pipeline), но AP resume для alwayson ещё не решён. NAND при этом
+чист.
 
 **NAND: причина найдена (2026-11-26).** Прогон с `clock_resume()` в
 alwayson-ветке дал `UBIFS error -5`, `rockchip-sfc DMA wait ... timeout`,
@@ -793,9 +805,11 @@ watchdog +10 s`). Чистого подтверждения, что RTC-аляр
 не удалось: один прогон не проснулся, следующий был искажён NAND-ошибками.
 `mcu_alive_s` исправлен на `memremap()`; на DUT залит boot с этим фиксом.
 
-**Гейт A4 не пройден.** 60-минутный soak и 20 MD-инъекций не выполнялись;
-латентность handover >3 с, повтор KI-071 — сработали стоп-правила. Фаза A
-остановлена, D0-D5 не запускались, релизный гейт **NO-GO**. Артефакты:
+**Гейт A4 не пройден.** Handover и NAND исправлены, но AP resume остаётся:
+`exec` ~22 с, `live`/`aiq` — MIPI CSI storm; latency >3 с, 60-минутный soak
+и 20 MD-инъекций не выполнялись, поэтому стоп-правило по латентности
+сработало. Фаза A остановлена, D0-D5 не запускались, релизный гейт
+**NO-GO**. Артефакты:
 `output/bench/aov-test/a4-20261126/` (`measurements.md`,
 `uart-motion2.log`, `uart-testresume.log`, `flash-*.log`). DUT после серии
 восстановлен: `aov_state=off`, `aov_mode=proxy`, `enable=false`, meta

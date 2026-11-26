@@ -830,12 +830,16 @@ int32_t stop_ae(struct rk_isp_dev *ispdev)
     }
 
     config->stat_exit = 1;
+    FASTAE_INFO("stop_ae: stat release tick %u\n", rt_tick_get());
     rt_sem_release(ispdev->stats_sem);
     rt_sem_take(config->stat_exitsem, RT_WAITING_FOREVER);
+    FASTAE_INFO("stop_ae: stat exited tick %u\n", rt_tick_get());
 
     config->exp_exit = 1;
+    FASTAE_INFO("stop_ae: exp release tick %u\n", rt_tick_get());
     rt_sem_release(config->exp_sem);
     rt_sem_take(config->exp_exitsem, RT_WAITING_FOREVER);
+    FASTAE_INFO("stop_ae: exp exited tick %u\n", rt_tick_get());
 
 #ifdef RT_USING_RK_AOV
     if(g_iq_bin_mode == FULL_IQ_BIN_MODE) {

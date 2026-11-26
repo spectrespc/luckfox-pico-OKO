@@ -327,7 +327,15 @@ static void stop_stream(rk_device *dev, struct config_param *param, bool is_norm
 
     stop_ae(rkisp);
 
-#ifdef RT_USING_RK_AOV
+#ifdef RT_USING_RK_ALWAYSON
+    /*
+     * Always-on handover: the AP has already woken and wants the ISP back.
+     * Do not wait for MD frames in STREAM_OFF (the vendor AOV path does that
+     * and the MCU then needs ~10 s to park); force the stop so READY reaches
+     * the AP inside its wait window.
+     */
+    is_force = true;
+#elif defined(RT_USING_RK_AOV)
     // MD need
     is_force = false;
 #endif
@@ -472,7 +480,14 @@ static rt_err_t isp_stream_alwayson(void)
             alwayson_send_cmd(pmbox, mbox_chn, CMD_MCU_ALWAYSON_READY);
             continue;
         }
+#ifdef RT_USING_RK_ALWAYSON_TEST_RESUME
+        rt_kprintf("alwayson: stream on; test resume in 3 s\n");
+        rt_thread_sleep(3000);
+        alwayson_send_cmd(pmbox, mbox_chn, CMD_AP_RESUME);
+        rt_kprintf("alwayson: test resume sent\n");
+#else
         rt_kprintf("alwayson: stream on\n");
+#endif
 
         md_armed = false;
         md_quiet_seen = false;

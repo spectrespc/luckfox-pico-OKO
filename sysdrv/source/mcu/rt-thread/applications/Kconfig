@@ -148,6 +148,11 @@ config RT_USING_RK_ALWAYSON
     depends on RT_USING_RK_BATTERY_IPC
     depends on RT_USING_RK_AOV
 
+config RT_USING_RK_ALWAYSON_TEST_RESUME
+    bool "Always-on bring-up test RESUME (3 s after stream on)"
+    default n
+    depends on RT_USING_RK_ALWAYSON
+
 endmenu
 endif
 

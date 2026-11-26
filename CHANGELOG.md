@@ -1565,6 +1565,30 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   had no `sfc`/`ubi`/`ubifs` errors. Vendor AOV examples always go through
   `echo mem` with the PMU reset, so SPI-NAND + a live pseudo-suspend is not
   covered there. The normal mem path still calls `clock_resume()`.
+- **alwayson: handover — принудительный ISP stop и READY-протокол.**
+  `stop_ae()` сам завершается за ~15 мс; 10 с давал
+  `ISP_STREAM_OFF` с `is_force=false` (вендорская AOV-ветка ждёт
+  MD-кадры). В alwayson теперь `is_force=true`: стоп <1 мс, READY сразу.
+  Первый `hpmcu_start()` поднимает RT-Thread ~5 с — окно первого READY
+  увеличено до 6 с; повторные arm'ы READY не ждут
+  (`-ao-no-ready-wait-`). В bench `alwayson` теперь
+  `aov_keep_isp=1` (AP держит CSI/ISP для MCU, вендорский keep-pipeline),
+  тестовый RESUME вынесен под `RT_USING_RK_ALWAYSON_TEST_RESUME`.
+  На DUT прошли 4 цикла подряд без `-ao-timeout-`/`-ao-no-ready-`.
+  Оставшийся блокер — AP resume: `exec` ~22 с, `live`/`aiq` дают
+  `rkcif-mipi-lvds: csi size err`; гейт A4 по латентности не пройден.
+- **alwayson: handover — forced ISP stop and the READY protocol.**
+  `stop_ae()` itself finishes in ~15 ms; the 10 s came from
+  `ISP_STREAM_OFF` with `is_force=false` (the vendor AOV branch waits for
+  MD frames). In alwayson it is now `is_force=true`: the stop is <1 ms and
+  READY follows immediately. The first `hpmcu_start()` boots RT-Thread in
+  ~5 s, so the first READY window is 6 s; subsequent arms skip READY
+  (`-ao-no-ready-wait-`). The bench `alwayson` now uses `aov_keep_isp=1`
+  (the AP keeps CSI/ISP for the MCU, the vendor keep-pipeline) and the test
+  RESUME is behind `RT_USING_RK_ALWAYSON_TEST_RESUME`. The DUT completed 4
+  consecutive cycles without `-ao-timeout-`/`-ao-no-ready-`. The remaining
+  blocker is the AP resume: `exec` ~22 s, `live`/`aiq` produce
+  `rkcif-mipi-lvds: csi size err`; the A4 latency gate still fails.
 
 - **`[sleep] fast_resume`: сигналы во время suspend и флаги heartbeat.** В
   не-`exec` режимах SIGTERM/SIGINT/SIGHUP, пришедший, пока AP был в `mem`,

@@ -767,6 +767,7 @@ static int rv1106_suspend_enter_alwayson(void)
 	u32 cmd = 0;
 	int waited_us;
 	bool got = false;
+	bool first_arm;
 
 	rkpm_printstr("rv1106 alwayson enter\n");
 	/*
@@ -777,41 +778,61 @@ static int rv1106_suspend_enter_alwayson(void)
 	 * has parked again.  Fine-grained gating is a later power optimisation.
 	 */
 	clock_suspend();
+	first_arm = !hpmcu_alwayson_armed;
 	hpmcu_start_alwayson();
 	gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
 
-	/* The alwayson MCU announces itself before it accepts ENTER. */
-	rkpm_printstr("-ao-ready-");
-	for (waited_us = 0; waited_us < 1000000; waited_us += 100) {
-		if (is_hpmcu_mbox_int()) {
-			got = true;
-			break;
-		}
-		rkpm_raw_udelay(100);
-	}
-	if (!got) {
-		rkpm_printstr("-ao-timeout-\n");
-		hpmcu_alwayson_armed = false;
-		oko_aov_set_state(OKO_AOV_TIMEOUT);
-		return -EAGAIN;
-	}
-
-	cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
-	rkpm_printstr("-ao-ready-cmd-");
-	rkpm_printhex(cmd);
-	rkpm_printstr("\n");
-	writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
-	gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
-	if (cmd != RV1106_MBOX_CMD_MCU_READY) {
+	if (first_arm) {
 		/*
-		 * A vendor (mem-only) MCU does not know the handshake.  Fail
-		 * the suspend instead of silently sleeping on an image that
-		 * will power the ISP down under us.
+		 * The alwayson MCU announces itself before it accepts ENTER.
+		 * The first hpmcu_start() boots RT-Thread from scratch; on the
+		 * DUT that takes ~5 s, so use a boot-sized window.
 		 */
-		rkpm_printstr("-ao-unsupported-\n");
-		hpmcu_alwayson_armed = false;
-		oko_aov_set_state(OKO_AOV_UNSUPPORTED);
-		return -EOPNOTSUPP;
+		rkpm_printstr("-ao-ready-");
+		for (waited_us = 0; waited_us < 6000000; waited_us += 100) {
+			if (is_hpmcu_mbox_int()) {
+				got = true;
+				break;
+			}
+			rkpm_raw_udelay(100);
+		}
+		if (!got) {
+			rkpm_printstr("-ao-timeout-\n");
+			hpmcu_alwayson_armed = false;
+			oko_aov_set_state(OKO_AOV_TIMEOUT);
+			return -EAGAIN;
+		}
+
+		cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
+		rkpm_printstr("-ao-ready-cmd-");
+		rkpm_printhex(cmd);
+		rkpm_printstr("\n");
+		writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
+		gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+		if (cmd != RV1106_MBOX_CMD_MCU_READY) {
+			/*
+			 * A vendor (mem-only) MCU does not know the
+			 * handshake.  Fail the suspend instead of silently
+			 * sleeping on an image that will power the ISP down
+			 * under us.
+			 */
+			rkpm_printstr("-ao-unsupported-\n");
+			hpmcu_alwayson_armed = false;
+			oko_aov_set_state(OKO_AOV_UNSUPPORTED);
+			return -EOPNOTSUPP;
+		}
+	} else {
+		/*
+		 * The MCU is already parked and waiting for ENTER; it does
+		 * not send a fresh READY.  Drop a stale flag from the last
+		 * stop so WFI cannot wake on it, then send ENTER directly.
+		 */
+		if (is_hpmcu_mbox_int()) {
+			(void)readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
+			writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
+			gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+		}
+		rkpm_printstr("-ao-no-ready-wait-\n");
 	}
 
 /*
