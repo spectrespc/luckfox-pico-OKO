@@ -696,22 +696,95 @@ aov.dts`) добавлено `oko,aov-alwayson`; это только объяв�
 4. A2B `CMD_AP_ALWAYSON_ENTER`, затем `cpu_do_idle()` — WFI без PMU FSM.
 5. Пробуждение: сначала читается `B2A_STATUS`/`B2A_CMD` (`CMD_AP_RESUME` →
    `alwayson_motion`, иначе `alwayson_heartbeat`), затем A2B
-   `CMD_AP_ALWAYSON_EXIT`, ожидание READY (≤0.5 с) и `clock_resume()`.
+   `CMD_AP_ALWAYSON_EXIT`, ожидание READY (bring-up 2026-11-26: до 10 с, потому что `stop_stream()`/`stop_ae()` на MCU занимает >3 с) и `clock_resume()`.
 
 WFI-wake — mailbox SPI 33 через `gic_irq_en()` (как в вендорском
 `hpmcu_start`); `enable_irq_wake()` не используется, потому что у SPI 33 нет
 Linux `irq_desc` — вендорский путь работает с GIC напрямую. Watchdog
-`aov_mcu_heartbeat_s` реализован RTC-алярмом в `.prepare`/`.finish`
-(SPI 130 — единственная таймерная линия, которую GIC держит включённой на
-границе WFI по `gicdiag-wfi-20261117.md`); без алярма AP спит до mailbox.
-Two-tier `aov_heartbeat_wakes` в alwayson не применяется: каждый heartbeat —
-полный возврат в userspace, чтобы divinus проверил MCU.
+`aov_mcu_heartbeat_s` — RTC-алярм, который **divinus** пишет в
+`/sys/class/rtc/rtc0/wakealarm` перед `mem`; вариант в arch `.prepare`
+зависал на RTC-мьютексе в bring-up 2026-11-26 и снят. SPI 130 — единственная
+таймерная линия, которую GIC держит включённой на границе WFI по
+`gicdiag-wfi-20261117.md`; без алярма AP спит до mailbox. Two-tier
+`aov_heartbeat_wakes` в alwayson не применяется: каждый heartbeat — полный
+возврат в userspace, чтобы divinus проверил MCU.
 
 Сокращённый набор гейтов из плана отложен: полярность `CLK_GATE_SET_TO_
 DISABLE` делает вендорский `clock_suspend()` не «гашением», а all-on, и
 первый alwayson-образ использует именно его; точечное гашение — оптимизация
 A4 по замеру полки. Сборка: `./build.sh kernel` — успешно, DTB AOV содержит
 `oko,aov-mcu` и `oko,aov-alwayson`.
+
+### A3: divinus — ключ `[sleep] aov_mode` (2026-11-26)
+
+`app_config`: `sleep_aov_mode` (`off|proxy|alwayson|bipc`), дефолт `off`;
+`aov_mode` в YAML имеет приоритет, отсутствие ключа выводит режим из legacy
+`aov_mcu` (`true` = `proxy`, `false` = `off`). Сохранение YAML пишет новый
+ключ только для `alwayson`/`bipc` — YAML продукта не меняется.
+
+`POST /api/sleep?aov_mode=` и `GET /api/sleep`/`/api/status.sleep` отдают
+`aov_mode` и `mcu_alive_s` (счётчик `aov_mcu_run_count`, окна захвата MCU),
+`aov_mcu=true` остаётся синонимом `proxy`. `alwayson` требует ядро с
+`aov_mode`/DT `oko,aov-alwayson`; `bipc` принимается парсером, но API
+отклоняет его как незарезервированный до battery-IPC-этапа. `sleep` без
+`pmu_timer_wake` разрешён **только** для `alwayson`: AP будят mailbox и RTC,
+а не PMU-таймаут.
+
+`aov_prepare()` при `alwayson` пишет `aov_mode=alwayson` и
+`aov_mcu_heartbeat_s` (из `heartbeat_interval_s`, 0 если heartbeat off),
+загружает meta и оставляет `aov_wakeproxy=0`; `sleep_policy_suspend()`
+взводит `aov_wakeproxy=1` и **не** программирует tier-2
+`aov_heartbeat_wakes` (в alwayson каждый heartbeat — полный резюм). При
+`proxy` пишутся только прежние файлы; `aov_mode` сбрасывается в `proxy`
+лишь если ядро реально сообщает другой режим (новый предикат
+`sleep_aov_mode_needs_kernel_mode`). Классификаторы
+`sleep_aov_state_is_heartbeat`/`needs_heal`/`sleep_usb_bind_on_wake`
+понимают `alwayson_motion`/`alwayson_heartbeat`/`unsupported`; по
+`unsupported` divinus снимает AOV и возвращает 60-секундный интервал.
+
+Хост-тест: `gcc -std=c99 … tests/sleep_logic_test.c` — все проверки
+`aov_mode` (имена, round-trip, матрицы, «proxy/off не пишут новых sysfs»,
+alwayson-состояния) зелёные; `./build.sh app` проходит.
+
+### A4: bench alwayson — гейт не пройден (2026-11-26)
+
+Сценарии готовы: `bench/sleep_power.py --scenario alwayson` (включает
+`aov_mode=alwayson`, `pmu_timer_wake=0`, `aov_keep_isp=0`, RTC-watchdog и
+метки `alwayson_heartbeat`/`alwayson_motion`) и
+`bench/aov_resume_matrix.py --mode alwayson` (по циклу на resume, `heartbeat
+interval` = `--interval`). Прошивка залита: idblock с
+`oko-alwayson-sc230ai-ADC`, boot с alwayson-веткой и oem с `aov_mode`.
+
+**Что подтвердилось.** AP доходит до ветки alwayson (`rv1106 alwayson
+enter`, `-ao-ready-`, баннер MCU, `-ao-wfi-`). Первый прогон показал
+`A2B_STATUS=0` после записи ENTER: mailbox поднимает статус только после
+записи **CMD и DAT** в этом порядке (TRM §27.5), а AP писал только CMD.
+После добавления `A2B_DAT_0` MCU видит ENTER (`alwayson: enter`,
+`alwayson: stream on`), а тестовый B2A `CMD_AP_RESUME` будит AP из WFI:
+`-ao-wake-0x00000001-0x12345601`. То есть **mailbox-пробуждение работает**,
+и MCU-контур стартует.
+
+**Что не подтвердилось.** `stop_stream()`/`stop_ae()` на MCU занимает
+>3 с; AP ждал READY 0.5/3 с и вызывал `clock_resume()` до остановки MCU, что
+вело к зависанию resume. Прогон с ожиданием 10 с совпал с повтором KI-071:
+`UBIFS error -5`, `rockchip-sfc DMA wait ... timeout`, `mmc1 DTO`; AP ушёл
+в сетевой недоступности, потребовался power cycle. После power cycle NAND
+снова чист (`dmesg` без `ubi error`/`sfc`/`mipi-csi2-hw ERR`).
+
+RTC-путь: `.prepare`-вариант в ядре зависал на RTC-мьютексе; снят, alarm
+теперь пишет divinus в `/sys/class/rtc/rtc0/wakealarm` (`alwayson RTC
+watchdog +10 s`). Чистого подтверждения, что RTC-алярм будит AP, получить
+не удалось: один прогон не проснулся, следующий был искажён NAND-ошибками.
+`mcu_alive_s` исправлен на `memremap()`; на DUT залит boot с этим фиксом.
+
+**Гейт A4 не пройден.** 60-минутный soak и 20 MD-инъекций не выполнялись;
+латентность handover >3 с, повтор KI-071 — сработали стоп-правила. Фаза A
+остановлена, D0-D5 не запускались, релизный гейт **NO-GO**. Артефакты:
+`output/bench/aov-test/a4-20261126/` (`measurements.md`,
+`uart-motion2.log`, `uart-testresume.log`, `flash-*.log`). DUT после серии
+восстановлен: `aov_state=off`, `aov_mode=proxy`, `enable=false`, meta
+`ae=0`. На NAND остался диагностический idblock с тестовым RESUME; в
+исходниках тестовый RESUME убран, чистый `rtthread.bin` 119 660 Б.
 
 ### Флаги и совместимость A
 

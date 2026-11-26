@@ -370,6 +370,176 @@ static struct rk_isp_dev *process_find_device(char *name)
 
 extern struct config_param g_param;
 
+#ifdef RT_USING_RK_ALWAYSON
+/*
+ * OKO always-on MCU experiment (feature/mcu-alwayson-bipc).
+ *
+ * The vendor AOV image runs one capture window and then parks in
+ * sysTick_stop(); while(1) wfi.  The kernel resets the MCU on every AP wake,
+ * so the park is harmless in the mem flow.  In the AP-only suspend the AP
+ * stays in WFI and never resets the MCU; the MCU must therefore stay alive,
+ * keep the ISP/SC230AI streaming and only hand the ISP back when the AP
+ * resumes.
+ *
+ * This loop is gated by RT_USING_RK_ALWAYSON (oko-alwayson-sc230ai-ADC) and
+ * leaves every other MCU board byte-identical.  The protocol is symmetric
+ * with the kernel alwayson branch:
+ *
+ *   MCU -> AP  CMD_MCU_ALWAYSON_READY  mailbox/sensor are parked, send ENTER
+ *   AP -> MCU  CMD_AP_ALWAYSON_ENTER   AP released the ISP, start streaming
+ *   MCU -> AP  CMD_AP_RESUME           motion detected, AP takes the ISP back
+ *   AP -> MCU  CMD_AP_ALWAYSON_EXIT    AP is resuming, stop the stream
+ */
+static void alwayson_send_cmd(struct MBOX_REG *pmbox, int chn, uint32_t cmd)
+{
+    struct MBOX_CMD_DAT msg;
+
+    msg.CMD = cmd;
+    msg.DATA = 0;
+    HAL_MBOX_SendMsg2(pmbox, chn, &msg, false);
+}
+
+static int alwayson_take_cmd(struct MBOX_REG *pmbox, int chn, uint32_t *cmd)
+{
+    if (!(pmbox->A2B_STATUS & BIT(chn)))
+        return 0;
+
+    *cmd = pmbox->A2B[chn].CMD;
+    /* MBOX_CHAN_INT_STATUS is write-one-to-clear. */
+    pmbox->A2B_STATUS = BIT(chn);
+    return 1;
+}
+
+static rt_err_t isp_stream_alwayson(void)
+{
+    struct config_param *param = &g_param;
+    struct shared_data *share = (struct shared_data *)param->isp.share_mem_addr;
+    struct MBOX_REG *pmbox = MBOX;
+    struct MBOX_CLIENT mbox_cl = { .name = "mcu-alwayson" };
+    const int mbox_chn = MBOX_CH_0;
+    rk_device *dev;
+    ret_err_t ret;
+    uint32_t cmd;
+    bool md_armed;
+    bool md_quiet_seen;
+
+    options.share = share;
+    HAL_MBOX_Init(pmbox, false);
+    ret = HAL_MBOX_RegisterClient(pmbox, mbox_chn, &mbox_cl);
+    if (ret != HAL_OK) {
+        STREAM_ERR("alwayson: mailbox register failed %d\n", ret);
+        return RT_ERROR;
+    }
+    pmbox->B2A_INTEN |= BIT(mbox_chn);
+    alwayson_send_cmd(pmbox, mbox_chn, CMD_MCU_ALWAYSON_READY);
+    rt_kprintf("alwayson: ready, a2b_st=%08x\n", pmbox->A2B_STATUS);
+
+    for (;;) {
+        /* Wait for the AP to finish its device-suspend and release the ISP.
+         * Touching the sensor earlier would race the AP media driver. */
+        while (!alwayson_take_cmd(pmbox, mbox_chn, &cmd))
+            rt_thread_sleep(10);
+
+        if (cmd != CMD_AP_ALWAYSON_ENTER) {
+            rt_kprintf("alwayson: wait cmd %08x\n", cmd);
+            continue;
+        }
+        rt_kprintf("alwayson: enter\n");
+
+        memset(share, 0, sizeof(*share));
+        ispdev = process_find_device(options.dev_name);
+        if (!ispdev) {
+            STREAM_ERR("alwayson: ISP device is missing\n");
+            alwayson_send_cmd(pmbox, mbox_chn, CMD_MCU_ALWAYSON_READY);
+            continue;
+        }
+
+        share->enable = 0;
+        share->frame_num = 0;
+        share->complete = STREAM_NG;
+        dev = &ispdev->parent.parent;
+        ret = start_stream(dev, param);
+        if (ret != RET_SYS_EOK) {
+            STREAM_ERR("alwayson: stream start failed %d\n", ret);
+            alwayson_send_cmd(pmbox, mbox_chn, CMD_MCU_ALWAYSON_READY);
+            continue;
+        }
+        rt_kprintf("alwayson: stream on\n");
+
+        md_armed = false;
+        md_quiet_seen = false;
+        for (;;) {
+            rt_thread_sleep(1000 / get_rtt_fps() / 2);
+
+            if (alwayson_take_cmd(pmbox, mbox_chn, &cmd)) {
+                rt_kprintf("alwayson: loop cmd %08x\n", cmd);
+                if (cmd == CMD_AP_ALWAYSON_EXIT)
+                    break;
+                if (cmd == CMD_AP_ALWAYSON_ENTER)
+                    continue;
+            }
+
+            rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)share,
+                                 sizeof(*share));
+            if (!md_armed) {
+                /* The first AE frame sets g_ae_md unconditionally while the
+                 * exposure is still converging; arm MD only after the AE
+                 * reports match/over-range. */
+                if (isae_match() || isae_over_range())
+                    md_armed = true;
+                continue;
+            }
+
+            share->md_flag = fast_ae_get_md();
+            if (!share->md_flag) {
+                /* Drop the stale boot-time verdict before trusting motion. */
+                md_quiet_seen = true;
+                continue;
+            }
+            if (md_quiet_seen) {
+                rt_kprintf("alwayson: md, resume\n");
+                alwayson_send_cmd(pmbox, mbox_chn, CMD_AP_RESUME);
+                break;
+            }
+        }
+
+        stop_stream(dev, param, true);
+        rt_kprintf("alwayson: stopped, ready again\n");
+        /* The AP owns the ISP from here; arm the next pseudo-sleep. */
+        alwayson_send_cmd(pmbox, mbox_chn, CMD_MCU_ALWAYSON_READY);
+    }
+
+    return RT_EOK;
+}
+
+static bool alwayson_started;
+
+static void isp_stream_alwayson_thread(void *arg)
+{
+    (void)arg;
+    isp_stream_alwayson();
+}
+
+static rt_err_t isp_stream_alwayson_start(void)
+{
+    rt_thread_t tid;
+
+    if (alwayson_started)
+        return RT_EBUSY;
+
+    tid = rt_thread_create("alwayson", isp_stream_alwayson_thread, RT_NULL,
+                           8192, RT_THREAD_PRIORITY_MAX / 2, 10);
+    if (!tid) {
+        STREAM_ERR("alwayson: cannot create the loop thread\n");
+        return RT_ERROR;
+    }
+
+    alwayson_started = true;
+    rt_thread_startup(tid);
+    return RT_EOK;
+}
+#endif /* RT_USING_RK_ALWAYSON */
+
 static int isp_stream(void)
 {
     struct config_param *param = &g_param;//(struct config_param *)CONFIG_ADDRESS;

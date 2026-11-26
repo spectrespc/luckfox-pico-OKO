@@ -1522,6 +1522,31 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Исправлено
 
+- **alwayson: mailbox CMD+DAT, READY-таймаут и RTC через divinus.**
+  ENTER/EXIT теперь пишут `A2B_CMD_0` и `A2B_DAT_0`: по TRM §27.5 статус
+  поднимается только после CMD+DAT, а CMD-only оставлял `A2B_STATUS=0`, и
+  MCU не видел команду. MCU-side лог подтвердил `alwayson: enter`/
+  `alwayson: stream on`, а тестовый B2A `RESUME` разбудил AP
+  (`-ao-wake-0x00000001-0x12345601`). Ожидание READY после EXIT увеличено
+  до 10 с: `stop_stream()`/`stop_ae()` на MCU занимает >3 с, а
+  `clock_resume()` до READY вешал resume. RTC-алярм больше не ставится в
+  arch `.prepare` (зависал на RTC-мьютексе), его пишет divinus в
+  `/sys/class/rtc/rtc0/wakealarm`. `aov_mcu_run_count` переведён на
+  `memremap()`. Гейт A4 всё равно не пройден: handover >3 с и повтор
+  KI-071 (`UBIFS error -5`, `sfc DMA timeout`); ветка остановлена.
+- **alwayson: mailbox CMD+DAT, READY timeout and the RTC through divinus.**
+  ENTER/EXIT now write `A2B_CMD_0` and `A2B_DAT_0`: TRM §27.5 raises the
+  status only after CMD+DAT, while a CMD-only write left `A2B_STATUS=0` and
+  the MCU never saw the command. The MCU-side log confirmed
+  `alwayson: enter`/`alwayson: stream on`, and a test B2A `RESUME` woke the
+  AP (`-ao-wake-0x00000001-0x12345601`). The READY wait after EXIT is raised
+  to 10 s: the MCU `stop_stream()`/`stop_ae()` takes >3 s, and
+  `clock_resume()` before READY hung the resume. The RTC alarm is no longer
+  armed in arch `.prepare` (it deadlocked on the RTC mutex); divinus writes
+  it to `/sys/class/rtc/rtc0/wakealarm`. `aov_mcu_run_count` uses
+  `memremap()`. The A4 gate still fails: the handover is >3 s and KI-071
+  recurs (`UBIFS error -5`, `sfc DMA timeout`); the branch is stopped.
+
 - **`[sleep] fast_resume`: сигналы во время suspend и флаги heartbeat.** В
   не-`exec` режимах SIGTERM/SIGINT/SIGHUP, пришедший, пока AP был в `mem`,
   больше не теряется: `handle_exit()` выставляет `exitRequested`, и

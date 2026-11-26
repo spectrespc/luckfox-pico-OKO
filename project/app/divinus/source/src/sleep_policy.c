@@ -43,6 +43,7 @@
 
 #define AOV_PROXY_PATH "/sys/devices/platform/rockchip-suspend/aov_wakeproxy"
 #define AOV_STATE_PATH "/sys/devices/platform/rockchip-suspend/aov_state"
+#define RTC_WAKEALARM_PATH "/sys/class/rtc/rtc0/wakealarm"
 #define AOV_HEARTBEAT_WAKES_PATH \
     "/sys/devices/platform/rockchip-suspend/aov_heartbeat_wakes"
 #define AOV_TIMEOUT_STREAK_PATH \
@@ -1201,6 +1202,29 @@ int sleep_policy_suspend(void)
     if (app_config.sleep_usb_on_motion)
     {
         (void)usb_host_set(0);
+    }
+
+    /*
+     * Alwayson has no PMU timeout wake: arm the RTC alarm here, before the
+     * mem write, so the AP returns from WFI even when the MCU stays quiet.
+     * The alarm is programmed from userspace because doing it in the arch
+     * .prepare hook deadlocked on the RTC mutex during bring-up.
+     */
+    if (sleep_aov_mode_is_alwayson(app_config.sleep_aov_mode) &&
+        app_config.sleep_heartbeat &&
+        app_config.sleep_heartbeat_interval_s > 0)
+    {
+        char alarm[32];
+
+        snprintf(alarm, sizeof(alarm), "+%u\n",
+                 app_config.sleep_heartbeat_interval_s);
+        if (sysfs_write_str(RTC_WAKEALARM_PATH, alarm) < 0)
+            HAL_WARNING("sleep", "cannot arm the alwayson RTC watchdog "
+                        "(+%u s); the AP may sleep until the MCU wakes it\n",
+                        app_config.sleep_heartbeat_interval_s);
+        else
+            HAL_INFO("sleep", "alwayson RTC watchdog +%u s\n",
+                     app_config.sleep_heartbeat_interval_s);
     }
 
     int rc = write_power_state();

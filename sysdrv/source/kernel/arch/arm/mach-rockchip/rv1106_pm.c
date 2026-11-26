@@ -9,7 +9,6 @@
 #include <linux/math64.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
-#include <linux/rtc.h>
 #include <linux/suspend.h>
 #include <linux/mfd/syscon.h>
 
@@ -798,6 +797,9 @@ static int rv1106_suspend_enter_alwayson(void)
 	}
 
 	cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
+	rkpm_printstr("-ao-ready-cmd-");
+	rkpm_printhex(cmd);
+	rkpm_printstr("\n");
 	writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
 	gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
 	if (cmd != RV1106_MBOX_CMD_MCU_READY) {
@@ -812,15 +814,30 @@ static int rv1106_suspend_enter_alwayson(void)
 		return -EOPNOTSUPP;
 	}
 
-	/* Hand the ISP to the MCU and enter WFI without the PMU FSM. */
+/*
+	 * Hand the ISP to the MCU and enter WFI without the PMU FSM.  The
+	 * mailbox only raises A2B_STATUS after the CMD *and* DAT registers are
+	 * written in that order (TRM 27.5); a CMD-only write leaves STATUS=0
+	 * and the MCU never sees the command.  Writing 1 to A2B_STATUS would
+	 * clear the flag (W1C), so the status is left to the IP.
+	 */
 	writel(RV1106_MBOX_CMD_ALWAYSON_ENTER, mbox_base + RV1106_MBOX_A2B_CMD_0);
-	writel(BIT(0), mbox_base + RV1106_MBOX_A2B_STATUS);
+	writel(0, mbox_base + RV1106_MBOX_A2B_DAT_0);
 	dsb(sy);
+	rkpm_printstr("-ao-enter-");
+	rkpm_printhex(readl(mbox_base + RV1106_MBOX_A2B_STATUS));
+	rkpm_printstr("-");
+	rkpm_printhex(readl(mbox_base + RV1106_MBOX_A2B_CMD_0));
+	rkpm_printstr("\n");
 	oko_aov_set_state(OKO_AOV_ARMED);
 
 	rkpm_printstr("-ao-wfi-\n");
 	cpu_do_idle();
-	rkpm_printstr("-ao-wake-\n");
+	rkpm_printstr("-ao-wake-");
+	rkpm_printhex(readl(mbox_base + RV1106_MBOX_B2A_STATUS));
+	rkpm_printstr("-");
+	rkpm_printhex(readl(mbox_base + RV1106_MBOX_B2A_CMD_0));
+	rkpm_printstr("\n");
 
 	if (is_hpmcu_mbox_int()) {
 		cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
@@ -837,7 +854,7 @@ static int rv1106_suspend_enter_alwayson(void)
 
 	/* The AP is resuming and takes the ISP back. */
 	writel(RV1106_MBOX_CMD_ALWAYSON_EXIT, mbox_base + RV1106_MBOX_A2B_CMD_0);
-	writel(BIT(0), mbox_base + RV1106_MBOX_A2B_STATUS);
+	writel(0, mbox_base + RV1106_MBOX_A2B_DAT_0);
 	dsb(sy);
 
 	/*
@@ -846,7 +863,12 @@ static int rv1106_suspend_enter_alwayson(void)
 	 * can gate the ISP clocks the MCU is still using.
 	 */
 	got = false;
-	for (waited_us = 0; waited_us < 500000; waited_us += 100) {
+	/*
+	 * stop_stream() + stop_ae() can take ~1 s on the MCU; restoring the
+	 * AP clock state before READY gates the ISP clocks under a live stop
+	 * (seen on 2026-11-26).  Give the MCU enough time to park.
+	 */
+	for (waited_us = 0; waited_us < 10000000; waited_us += 100) {
 		if (is_hpmcu_mbox_int()) {
 			got = true;
 			break;
@@ -867,80 +889,15 @@ static int rv1106_suspend_enter_alwayson(void)
 
 /*
  * The RTC alarm is the only always-on timer line the GIC keeps enabled at
- * the WFI boundary (SPI 130), so it is the heartbeat watchdog when the MCU
- * sends nothing.  0 disables the watchdog.  The alarm is programmed from
- * .prepare, where sleeping RTC calls are still allowed.
+ * the WFI boundary (SPI 130).  It is programmed by divinus through
+ * /sys/class/rtc/rtc0/wakealarm before writing "mem": doing it here in
+ * .prepare deadlocked on the RTC mutex in the 2026-11-26 bring-up, so the
+ * kernel only consumes the aov_mcu_heartbeat_s sysfs value as policy input.
  */
-static struct rtc_device *oko_aov_rtc;
-
-static int rv1106_alwayson_rtc_arm(u32 seconds)
-{
-	struct rtc_wkalrm alarm;
-	struct rtc_time tm;
-	time64_t now;
-	int ret;
-
-	if (!seconds)
-		return 0;
-
-	if (!oko_aov_rtc) {
-		oko_aov_rtc = rtc_class_open("rtc0");
-		if (!oko_aov_rtc)
-			return -ENODEV;
-	}
-
-	ret = rtc_read_time(oko_aov_rtc, &tm);
-	if (ret)
-		return ret;
-
-	now = rtc_tm_to_time64(&tm);
-	rtc_time64_to_tm(now + seconds, &tm);
-
-	memset(&alarm, 0, sizeof(alarm));
-	alarm.enabled = 1;
-	alarm.time = tm;
-	ret = rtc_set_alarm(oko_aov_rtc, &alarm);
-	if (ret)
-		return ret;
-
-	return rtc_alarm_irq_enable(oko_aov_rtc, 1);
-}
-
-static void rv1106_alwayson_rtc_disarm(void)
-{
-	if (!oko_aov_rtc)
-		return;
-
-	rtc_alarm_irq_enable(oko_aov_rtc, 0);
-}
-
 static bool rv1106_alwayson_active(void)
 {
 	return IS_ENABLED(CONFIG_RV1106_HPMCU_FAST_WAKEUP) &&
 	       READ_ONCE(oko_aov_enabled) && READ_ONCE(oko_aov_alwayson);
-}
-
-static int rv1106_suspend_prepare_alwayson(void)
-{
-	u32 seconds;
-	int ret;
-
-	if (!rv1106_alwayson_active())
-		return 0;
-
-	seconds = READ_ONCE(oko_aov_mcu_heartbeat_s);
-	ret = rv1106_alwayson_rtc_arm(seconds);
-	if (ret)
-		pr_warn("oko-alwayson: RTC heartbeat %u s not armed (%d)\n",
-			seconds, ret);
-
-	return 0;
-}
-
-static void rv1106_suspend_finish_alwayson(void)
-{
-	if (rv1106_alwayson_active())
-		rv1106_alwayson_rtc_disarm();
 }
 
 static void clock_suspend(void)
@@ -1831,8 +1788,6 @@ static int __init rv1106_suspend_init(struct device_node *np)
 
 static const struct platform_suspend_ops rv1106_suspend_ops = {
 	.enter   = rv1106_suspend_enter,
-	.prepare = rv1106_suspend_prepare_alwayson,
-	.finish  = rv1106_suspend_finish_alwayson,
 	.valid   = suspend_valid_only_mem,
 };
 
