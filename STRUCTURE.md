@@ -8,13 +8,14 @@
 Активная конфигурация платы задаётся симлинком `.BoardConfig.mk`:
 
 ```
-.BoardConfig.mk -> project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV.mk
+.BoardConfig.mk -> project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV-PROXY.mk
 ```
 
-Основной профиль — SPI NAND, Buildroot, Luckfox Pico Pro Max, SC230AI с
-AOV-MCU (`...-SC230AI-AOV.mk`: 1M idblock, meta в OEM, AOV DTS/ядро).
-Запасной без AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка);
-тем же симлинком переключается экспериментальный `...-IPC_FASTBOOT.mk`.
+Профиль vendor proxy cycle — SPI NAND, Buildroot, Luckfox Pico Pro Max,
+SC230AI (`...-SC230AI-AOV-PROXY.mk`: 1M idblock, meta в OEM, AOV DTS/ядро,
+wakeup MCU). `...-SC230AI-AOV.mk` — его исторический алиас. Запасной без
+AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка); тем же
+симлинком переключается экспериментальный `...-IPC_FASTBOOT.mk`.
 Фактическую цель проверяйте `readlink -f .BoardConfig.mk`.
 
 ## Корневые папки

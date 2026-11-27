@@ -456,6 +456,40 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **Vendor proxy cycle: отдельный build-профиль `-AOV-PROXY`.**
+  Добавлен `BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV-PROXY.mk`
+  — самостоятельный профиль проверенного proxy-цикла (1M idblock, AOV
+  DTS/ядро, wakeup MCU `oko-wakeup-sc230ai-ADC`, `aov_mcu=1`/
+  `aov_keep_isp=1`). `...-SC230AI-AOV.mk` остаётся его историческим
+  алиасом с тем же содержимым; alwayson/battery-IPC-эксперименты в main
+  не входят. Обновлены `AGENTS.md`, `README_RU.md`, `STRUCTURE.md`,
+  `TESTBENCH.md` §7-AOV.
+- **Vendor proxy cycle: separate `-AOV-PROXY` build profile.**
+  Added `BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV-PROXY.mk`,
+  a standalone profile for the proven proxy cycle (1M idblock, AOV
+  DTS/kernel, the `oko-wakeup-sc230ai-ADC` wakeup MCU, `aov_mcu=1`/
+  `aov_keep_isp=1`). `...-SC230AI-AOV.mk` remains its historical alias with
+  the same content; the alwayson/battery-IPC experiments stay off main.
+  `AGENTS.md`, `README_RU.md`, `STRUCTURE.md` and `TESTBENCH.md` §7-AOV are
+  updated.
+- **exec-resume: API до модели, сеть через exec, `close_range`.**
+  `services_start()` поднимает network/HTTP до `models_start()` (модель
+  ~20 с), хранит `keepNetwork`/`keepServer` раздельно; exec-путь оставляет
+  сеть ядра/демона живой (`OKO_EXEC_KEEP_NETWORK=1`), пересоздавая только
+  HTTP-сервер и watchdog; `focus_motor_init()` перенесён после `sdk_start`.
+  Старый цикл `fcntl(F_SETFD, FD_CLOEXEC)` по 1024 fd заменён одним
+  `close_range(3, ~0U, 0)` с fallback. На DUT это убирает ~3.6 с из
+  wake-пути и не даёт модели задерживать `/api/sleep`.
+- **exec resume: API before the model, network across exec, `close_range`.**
+  `services_start()` now brings network/HTTP up before `models_start()`
+  (~20 s on the DUT) and splits `keepNetwork`/`keepServer`; the exec path
+  keeps the kernel/daemon network alive (`OKO_EXEC_KEEP_NETWORK=1`) and
+  recreates only the HTTP server and watchdog; `focus_motor_init()` moved
+  after `sdk_start`. The old 1024-fd `fcntl(F_SETFD, FD_CLOEXEC)` loop is
+  replaced by a single `close_range(3, ~0U, 0)` with a fallback. On the DUT
+  this removes ~3.6 s from the wake path and stops the model from delaying
+  `/api/sleep`.
+
 - **Профиль `-AOV` назначен основным.** `.BoardConfig.mk` переключён на
   `BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV.mk`
   (1M idblock, AOV DTS/ядро, MCU в idblock). `divinus.yaml` поставляет
@@ -467,6 +501,8 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   AOV-сон по-прежнему не для выпуска. Обновлены `AGENTS.md`, `README_RU.md`,
   `STRUCTURE.md`, `INIT_ORDER.md`, `TESTBENCH.md` §7-AOV,
   `FEATURES_UNVERIFIED.md` и `KNOWN_ISSUES.md` (KI-072, RU+EN).
+  С 2026-11-27 это отдельный профиль `...-AOV-PROXY.mk`, а `-AOV` — его
+  исторический алиас.
 - **The `-AOV` profile is now the default.** `.BoardConfig.mk` points at
   `BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV.mk`
   (1M idblock, AOV DTS/kernel, MCU in the idblock). `divinus.yaml` ships the
@@ -479,6 +515,8 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   `INIT_ORDER.md`, `TESTBENCH.md` §7-AOV, `FEATURES_UNVERIFIED.md` and
   `KNOWN_ISSUES.md` (KI-072, RU+EN) were updated.
 
+  Since 2026-11-27 this is the dedicated `...-AOV-PROXY.mk`
+  profile; `-AOV` is its historical alias.
 - **`research/`, KNOWN_ISSUES: сверка MCU-дерева с upstream Luckfox.**
   `sysdrv/source/mcu/rt-thread` совпадает с `LuckfoxTECH/luckfox-pico` `main`
   (7 505 файлов, pin `8f34c2760d53`, 2024-08-21), кроме OKO-борды и

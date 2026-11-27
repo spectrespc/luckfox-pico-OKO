@@ -8,7 +8,7 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 
 | Поле | Значение |
 |---|---|
-| Дата обновления | `2026-11-26` |
+| Дата обновления | `2026-11-27` |
 | Ответственный | `<ФИО>` |
 | Статус | активен |
 | Назначение | сборка прошивки и прошивка SPI NAND для отладки IPC |
@@ -154,10 +154,12 @@ bench/run.sh tftp_flash.py --no-reset                 # остаться в U-Bo
 через Maskrom, §7A); при обрыве питания во время `mtd write` прошивка
 повторяется тем же способом (U-Boot остаётся доступен по UART).
 
-### 7-AOV. Основной профиль `-AOV` (сон — не для выпуска)
+### 7-AOV. Профиль vendor proxy `-AOV-PROXY` (сон — не для выпуска)
 
-`BoardConfig ...-SC230AI-AOV.mk` — основной build-профиль с 2026-11-26
-(1M idblock, AOV-ядро и MCU в idblock). Сам сон остаётся выключенным
+`BoardConfig ...-SC230AI-AOV-PROXY.mk` — отдельный build-профиль
+vendor proxy cycle (1M idblock, AOV-ядро, wakeup MCU в idblock,
+`aov_mcu=1`/`aov_keep_isp=1`); `...-SC230AI-AOV.mk` — его исторический
+алиас с тем же содержимым. Сам сон остаётся выключенным
 (`[sleep] enable: false`), AOV-ветка не выпускается, пока открыт gate
 KI-072. Запасной профиль без AOV — `...-SC230AI.mk` (256K idblock,
 продуктовая разметка). Профиль `-AOV` меняет idblock и таблицу
@@ -171,7 +173,7 @@ textofs не грузится. Скрипт `tftp_flash.py` читает рас�
 
 ```sh
 # собрать профиль (idblock/uboot/boot с FIT/oem/rootfs/meta/update.img)
-ln -sfn project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV.mk .BoardConfig.mk
+ln -sfn project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV-PROXY.mk .BoardConfig.mk
 ./build.sh kernel && ./build.sh uboot && ./build.sh firmware
 # прошить минимум компонентов, дождавшись холодного цикла питания
 bench/run.sh tftp_flash.py --components boot --power-cycle

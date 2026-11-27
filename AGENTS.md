@@ -12,10 +12,14 @@
 
 OKO — форк Luckfox Pico SDK (RV1103/RV1106): нативная сборка на Debian 13, автономная загрузка
 с SPI NAND, сенсор SC230AI. Активная плата задаётся симлинком `.BoardConfig.mk` →
-`project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV.mk`
-(SPI NAND, Buildroot, Pico Pro Max, SC230AI, AOV-MCU; основной профиль с 2026-11-26).
-Запасной профиль без AOV — `...-SC230AI.mk` (256K idblock); тем же симлинком
-переключаются `...-SC230AI.mk` и экспериментальный `...-IPC_FASTBOOT.mk`.
+`project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV-PROXY.mk`
+(SPI NAND, Buildroot, Pico Pro Max, SC230AI, vendor proxy cycle: wakeup MCU
+в idblock, kernel HPMCU handshake, `aov_mcu=1`/`aov_keep_isp=1`). Это
+отдельный профиль proxy-цикла; `...-SC230AI-AOV.mk` — его исторический
+алиас с тем же содержимым. Запасной профиль без AOV — `...-SC230AI.mk`
+(256K idblock); тем же симлинком переключаются `...-SC230AI.mk` и
+экспериментальный `...-IPC_FASTBOOT.mk`. Alwayson/battery-IPC-эксперименты
+живут на feature-ветке и в main-профили не входят.
 Перед выводами о конфигурации проверяй цель симлинка: `readlink -f .BoardConfig.mk`.
 
 ## 2. Карта документации
