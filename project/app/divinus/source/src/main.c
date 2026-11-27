@@ -23,6 +23,7 @@
 #include "analytics/yolo.h"
 
 #include <fcntl.h>
+#include <sys/syscall.h>
 #include <sys/resource.h>
 
 #include <getopt.h>
@@ -61,18 +62,37 @@ void handle_exit(int signo) {
  * which has no stop counterpart.  A failure is reported through HAL_ERROR
  * (return EXIT_FAILURE), so the first start can leave main() and the
  * in-process re-init can fall back to the exec restart. */
-static int services_start(int first) {
-    if (first)
-        models_start();
-    if (app_config.watchdog)
+static int services_start(int first, int keepNetwork, int keepServer) {
+    if (!keepServer && app_config.watchdog)
         watchdog_start(app_config.watchdog);
 
-    network_start();
+    /*
+     * Bring the API/network up before the one-shot model load.  The model
+     * takes ~20 s on the DUT; loading it first used to delay /api/sleep by
+     * exactly that much on the exec-resume path.  keepNetwork covers the
+     * process exec: the kernel/daemon network stays up, while the HTTP
+     * server and watchdog are process threads and must be re-created
+     * (keepServer=0).
+     */
+    if (!keepNetwork) {
+        network_start();
 
-    /* OKO: honour ntp_enable / ntp_server from the saved configuration. */
-    ntp_startup_schedule();
+        /* OKO: honour ntp_enable / ntp_server from the saved configuration. */
+        ntp_startup_schedule();
+    }
 
-    server_start();
+    if (!keepServer)
+        server_start();
+
+    /* The one-time heartbeat/sleep/AOV/meta probe must not delay the API
+     * server; heartbeat_init() must still run before sleep_policy_init(). */
+    if (first) {
+        heartbeat_init();
+        sleep_policy_init();
+    }
+
+    if (first)
+        models_start();
 
     if (app_config.rtsp_enable) {
         rtspHandle = rtsp_create(RTSP_MAXIMUM_CONNECTIONS, app_config.rtsp_port, 1);
@@ -95,6 +115,18 @@ static int services_start(int first) {
 
     if (sdk_start())
         HAL_ERROR("hal", "Failed to start SDK!\n");
+
+    /*
+     * The STM8 focus-motor probe can block ~8 s on the I2C bus.  Run it
+     * after the HTTP server so /api/sleep is not delayed by it on the exec
+     * wake path.
+     */
+    focus_motor_init(app_config.focus_device, app_config.focus_address);
+    focus_motor_set_enabled(app_config.focus_motor);
+    if (app_config.focus_motor) {
+        focus_motor_set_speed(FOCUS_MOTOR_FOCUS, app_config.focus_speed);
+        focus_motor_set_speed(FOCUS_MOTOR_ZOOM, app_config.focus_zoom_speed);
+    }
 
     if (app_config.focus_enable) {
         gating_result gate = gating_check("focus_metric");
@@ -165,7 +197,7 @@ static int services_start(int first) {
 
 /* Tear the services down before mem.  keepPipeline is the AOV MCU case: the
  * CSI/ISP stays up so the MCU keeps receiving frames. */
-static void services_stop(int keepPipeline) {
+static void services_stop(int keepPipeline, int keepNetwork, int keepServer) {
     if (app_config.record_enable && app_config.record_continuous)
         record_stop();
 
@@ -188,6 +220,7 @@ static void services_stop(int keepPipeline) {
     ivs_events_stop();
 
     focus_stop();
+    focus_motor_shutdown();
     firmware_status_stop();
 
     /*
@@ -207,11 +240,13 @@ static void services_stop(int keepPipeline) {
         HAL_INFO("rtsp", "Server has closed!\n");
     }
 
-    server_stop();
+    if (!keepServer)
+        server_stop();
 
-    network_stop();
+    if (!keepNetwork)
+        network_stop();
 
-    if (app_config.watchdog)
+    if (!keepServer && app_config.watchdog)
         watchdog_stop();
 }
 
@@ -288,23 +323,14 @@ int main(int argc, char *argv[]) {
             "falling back to vi0\n");
         app_config.yolo_source = 2;
     }
-    focus_motor_init(app_config.focus_device, app_config.focus_address);
-    focus_motor_set_enabled(app_config.focus_motor);
-    if (app_config.focus_motor) {
-        focus_motor_set_speed(FOCUS_MOTOR_FOCUS, app_config.focus_speed);
-        focus_motor_set_speed(FOCUS_MOTOR_ZOOM, app_config.focus_zoom_speed);
-    }
-
-    /* OKO: read [sleep] and the OKO_SLEEP_WAKE probe flag before any media
-     * subsystem is started; the policy thread itself starts after IVS/YOLO.
-     * heartbeat_init() must run first: sleep_policy_init() consumes the wake
-     * marker/env that the heartbeat module also needs. */
-    heartbeat_init();
-    sleep_policy_init();
+    /* The exec wake path keeps the kernel/daemon network only; the HTTP
+     * server and watchdog are process threads and are re-created below.
+     * The flag is set by the previous image before execvp(). */
+    int keepNetwork = getenv("OKO_EXEC_KEEP_NETWORK") != NULL;
 
     /* A HAL_ERROR inside the helper leaves main the same way it used to when
      * the block was inline. */
-    if (services_start(1) != EXIT_SUCCESS)
+    if (services_start(1, keepNetwork, 0) != EXIT_SUCCESS)
         return EXIT_FAILURE;
 
     int sleepPending = 0;
@@ -339,8 +365,7 @@ int main(int argc, char *argv[]) {
 
         if (!sleepPending) {
             /* Signal: stop for good; SIGHUP leaves graceful set for execvp. */
-            services_stop(0);
-            focus_motor_shutdown();
+            services_stop(0, 0, 0);
             break;
         }
 
@@ -386,13 +411,13 @@ int main(int argc, char *argv[]) {
             /* Teardown + re-init in this process; the STM8 stays awake. */
             int hbWake;
 
-            services_stop(0);
+            services_stop(0, 0, 0);
             (void)sleep_policy_suspend();
             hbWake = sleep_policy_cycle_is_heartbeat();
             if (hbWake)
                 sleep_policy_clear_heartbeat_wake();
             sleep_policy_begin_wake_window();
-            if (services_start(0) != EXIT_SUCCESS) {
+            if (services_start(0, 0, 0) != EXIT_SUCCESS) {
                 /* Half-started subsystems: let the exec restart clean up. */
                 HAL_WARNING("sleep", "in-process re-init failed; "
                     "restarting the process\n");
@@ -454,8 +479,7 @@ int main(int argc, char *argv[]) {
             if (aovKeepPipeline)
                 HAL_INFO("sleep", "AOV: keeping the CSI/ISP pipeline up for the MCU\n");
 
-            services_stop(aovKeepPipeline);
-            focus_motor_shutdown();
+            services_stop(aovKeepPipeline, 1, 1);
 
             if (exitRequested) {
                 /* A signal arrived in mem: no second sleep, go to the tail. */
@@ -487,13 +511,26 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "Restarting...\n");
         /* The vendor media stack keeps a few dmabuf and RGA descriptors open
          * at exit, and execvp() would inherit them, so every SIGHUP restart
-         * leaked descriptors and CMA (KI-069).  Mark the rest close-on-exec
-         * and let the kernel release them in the new image. */
-        for (fd = 3; fd < limit; fd++) {
-            if (fcntl(fd, F_SETFD, FD_CLOEXEC) != -1)
-                marked++;
+         * leaked descriptors and CMA (KI-069).
+         *
+         * close_range() is one syscall; the old fcntl() loop over 1024 fds
+         * cost ~3.6 s on the DUT.  Fall back to the loop on older kernels. */
+#ifndef __NR_close_range
+#define __NR_close_range 436
+#endif
+        if (syscall(__NR_close_range, 3U, ~0U, 0U) == 0) {
+            HAL_INFO("main", "restart: close_range closed the rest\n");
+        } else {
+            for (fd = 3; fd < limit; fd++) {
+                if (fcntl(fd, F_SETFD, FD_CLOEXEC) != -1)
+                    marked++;
+            }
+            HAL_INFO("main", "restart: %d descriptor(s) closed on exec\n",
+                marked);
         }
-        HAL_INFO("main", "restart: %d descriptor(s) closed on exec\n", marked);
+        /* Keep the kernel/daemon network across the exec; the new image
+         * re-creates the HTTP server and watchdog (see services_start). */
+        setenv("OKO_EXEC_KEEP_NETWORK", "1", 1);
         execvp(argv[0], argv);
     }
 
