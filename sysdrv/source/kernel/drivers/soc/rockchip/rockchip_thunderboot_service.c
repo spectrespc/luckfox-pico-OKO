@@ -25,6 +25,7 @@ struct rk_tb_serv {
 	phys_addr_t mem_start;
 	size_t mem_size;
 	bool mem_no_free;
+	bool keep_mcu;
 };
 
 static atomic_t mcu_done = ATOMIC_INIT(0);
@@ -86,7 +87,15 @@ static void do_mcu_done(struct rk_tb_serv *serv)
 
 		/* make sure mcu is wfi */
 		udelay(15);
-		reset_control_assert(serv->rsts);
+		/*
+		 * OKO: the battery-IPC profile has to keep the MCU running after
+		 * the handoff (it owns the ISP/SC230AI while the AP sleeps), so
+		 * the "keep-mcu" board flag skips the core_mcu reset.  Without
+		 * the flag the vendor behaviour is unchanged: RT-Thread is
+		 * restarted and the AP takes the camera.
+		 */
+		if (!serv->keep_mcu)
+			reset_control_assert(serv->rsts);
 
 		start = phys_to_virt(serv->mem_start);
 		end = start + serv->mem_size;
@@ -153,6 +162,19 @@ static int rk_tb_serv_probe(struct platform_device *pdev)
 		return -EPROBE_DEFER;
 
 	serv->mem_no_free = device_property_read_bool(&pdev->dev, "memory-no-free");
+	serv->keep_mcu = device_property_read_bool(&pdev->dev, "keep-mcu");
+	/*
+	 * OKO: "keep-mcu" means the MCU keeps executing from the RTOS region
+	 * after the handoff, so that region must stay reserved.  Enforce the
+	 * invariant here instead of relying on every board DTS to spell out
+	 * "memory-no-free" as well: freeing it would hand a live MCU's code and
+	 * data to the AP allocator.
+	 */
+	if (serv->keep_mcu && !serv->mem_no_free) {
+		dev_warn(&pdev->dev,
+			 "keep-mcu without memory-no-free, keeping the RTOS area reserved\n");
+		serv->mem_no_free = true;
+	}
 
 	platform_set_drvdata(pdev, serv);
 

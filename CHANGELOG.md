@@ -1617,6 +1617,43 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   `research/README.md` index was synced. The PDFs/TRM and the deferred-topic
   material (JTAG, mcutool, LPMCU, ISP-handover) stay as reference.
 
+### Исправлено
+
+- **TB: зависание распаковки ramdisk (`decompress busy`).** В
+  `rockchip_decompress.c` движок сбрасывается до проверки busy (загрузчик
+  может оставить его включённым), ошибка `rk_decom_start()` теперь
+  сигналит wait-queue и `rk_decom_wait_done()` возвращает `-EIO` вместо
+  вечного ожидания и «0 байт успешно». Без фикса AP вставал после
+  последних late initcall, до `Freeing unused kernel memory`.
+- **TB: `keep-mcu` для thunder-boot-сервиса.** DT-флаг `keep-mcu`
+  пропускает `reset_control_assert(core_mcu)` после handshake и
+  форсирует `memory-no-free` (иначе DDR живого MCU отдаётся аллокатору
+  AP). Без флага поведение прежнее.
+- **TB: the ramdisk decompress hang (`decompress busy`).** In
+  `rockchip_decompress.c` the engine is reset before the busy check (the
+  boot loader may leave it enabled); a failed `rk_decom_start()` now wakes
+  the wait queue and `rk_decom_wait_done()` returns `-EIO` instead of
+  blocking forever and reporting "0 bytes OK". Without the fix the AP
+  stopped after the last late initcall, before `Freeing unused kernel
+  memory`.
+- **TB: `keep-mcu` for the thunder-boot service.** The DT flag skips
+  `reset_control_assert(core_mcu)` after the handshake and forces
+  `memory-no-free` (otherwise a live MCU's DDR is handed to the AP
+  allocator). The default behaviour without the flag is unchanged.
+
+### Добавлено
+
+- **`bench/tb_wake_cycle.py`.** Инструмент soak-цикла «PMU-timer suspend →
+  wake → рестарт камеры» для TB/BIPC-линии: `--cycles`, `--interval-s`,
+  `--soak`, `--no-restart`, `--upload-only`; метрики в `/tmp/tb_cycle.log`,
+  остановка на первой `sfc`/`ubi` ошибке. Описание — `bench/README.md`,
+  порядок — `TESTBENCH.md` §7-TB.
+- **`bench/tb_wake_cycle.py`.** The wake-cycle soak tool for the TB/BIPC
+  line (PMU-timer suspend → wake → camera restart) with `--cycles`,
+  `--interval-s`, `--soak`, `--no-restart`, `--upload-only`, metrics in
+  `/tmp/tb_cycle.log` and a stop on the first `sfc`/`ubi` error. See
+  `bench/README.md` and `TESTBENCH.md` §7-TB.
+
 ## [0.4.0] — 2026-11-20
 
 ### Добавлено

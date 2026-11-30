@@ -97,6 +97,14 @@ static DECLARE_WAIT_QUEUE_HEAD(g_decom_wait);
 static bool g_decom_complete;
 static bool g_decom_noblocking;
 static u64 g_decom_data_len;
+/*
+ * OKO: set when the last rk_decom_start() failed before the transfer was
+ * armed.  unpack_to_rootfs() would otherwise block on its wait queue forever,
+ * so the error path signals completion anyway; this flag lets
+ * rk_decom_wait_done() report the failure instead of a bogus
+ * "0 bytes decompressed" success.
+ */
+static bool g_decom_start_failed;
 
 void __init wait_initrd_hw_decom_done(void)
 {
@@ -117,6 +125,9 @@ int rk_decom_wait_done(u32 timeout, u64 *decom_len)
 
 		return -ETIMEDOUT;
 	}
+
+	if (READ_ONCE(g_decom_start_failed))
+		return -EIO;
 
 	*decom_len = g_decom_data_len;
 
@@ -148,18 +159,27 @@ int rk_decom_start(u32 mode, phys_addr_t src, phys_addr_t dst, u32 dst_max_size)
 	g_decom_complete   = false;
 	g_decom_data_len   = 0;
 	g_decom_noblocking = rk_get_noblocking_flag(mode);
+	WRITE_ONCE(g_decom_start_failed, false);
+
+	/*
+	 * OKO: reset the engine before the busy check.  In the thunder-boot flow
+	 * the boot loader may leave the decompressor enabled, so the first
+	 * kernel start returned -EBUSY ("decompress busy"), the ramdisk was
+	 * never decompressed, and the AP booted a garbage erofs
+	 * ("erofs_read_inode: bogus i_mode (0)").  Resetting first makes the
+	 * start deterministic.
+	 */
+	if (g_decom->reset) {
+		reset_control_assert(g_decom->reset);
+		udelay(10);
+		reset_control_deassert(g_decom->reset);
+	}
 
 	decom_enr = readl(g_decom->regs + DECOM_ENR);
 	if (decom_enr & 0x1) {
 		pr_err("decompress busy\n");
 		ret = -EBUSY;
 		goto error;
-	}
-
-	if (g_decom->reset) {
-		reset_control_assert(g_decom->reset);
-		udelay(10);
-		reset_control_deassert(g_decom->reset);
 	}
 
 	irq_status = readl(g_decom->regs + DECOM_ISR);
@@ -200,6 +220,22 @@ int rk_decom_start(u32 mode, phys_addr_t src, phys_addr_t dst, u32 dst_max_size)
 	return 0;
 error:
 	clk_bulk_disable_unprepare(g_decom->num_clocks, g_decom->clocks);
+
+	/*
+	 * OKO: unpack_to_rootfs() calls wait_initrd_hw_decom_done(), which is
+	 * wait_event(g_decom_wait, g_decom_complete) with no timeout.  When the
+	 * engine is still busy from the boot loader (-EBUSY, "decompress busy")
+	 * or another start error happens, the caller falls back to the
+	 * software/rd decompressor and never wakes that wait queue, so the AP
+	 * hangs right after the last late initcall, before
+	 * "Freeing unused kernel memory".  Signal the wait here so the fallback
+	 * path can finish; g_decom_start_failed makes rk_decom_wait_done()
+	 * return -EIO instead of a bogus zero-length success.
+	 */
+	WRITE_ONCE(g_decom_start_failed, true);
+	g_decom_complete = true;
+	g_decom_data_len = 0;
+	wake_up(&g_decom_wait);
 
 	return ret;
 }

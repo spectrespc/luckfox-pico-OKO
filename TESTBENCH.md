@@ -390,6 +390,13 @@ MCU в `idblock` (SPL `Hpmcu`), IQ в разделе `meta`.
 5. TB-образ и компоненты текущей сборки сохранены в
    `output/bench/tb-sc230ai-wakeup/` (gitignore).
 
+6. Цикл «PMU-suspend → wake → рестарт камеры» (BIPC/TB-образ):
+   `bench/run.sh tb_wake_cycle.py --cycles 5 --interval-s 30`. Скрипт
+   программирует `0xff300048`, уходит в `mem`, после wake перезапускает
+   `setsid /oem/usr/bin/rkipc` и пишет метрики в `/tmp/tb_cycle.log`;
+   хост печатает `sleep/restart/mipi/sfc/ubi` и стопорится на первой
+   NAND-ошибке. На время прогона ставится `/tmp/oko-sleep.disable`.
+
 Ограничение: запись полного `update.img` пересоздаёт `userdata` и `env`
 (MAC/статический IP — сохранить заранее, §7-D).
 
