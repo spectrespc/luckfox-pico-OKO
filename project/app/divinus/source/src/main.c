@@ -68,11 +68,13 @@ static int services_start(int first, int keepNetwork, int keepServer) {
 
     /*
      * Bring the API/network up before the one-shot model load.  The model
-     * takes ~20 s on the DUT; loading it first used to delay /api/sleep by
-     * exactly that much on the exec-resume path.  keepNetwork covers the
-     * process exec: the kernel/daemon network stays up, while the HTTP
-     * server and watchdog are process threads and must be re-created
-     * (keepServer=0).
+     * takes ~20 s on the DUT; the old order delayed /api/sleep until the
+     * load finished, which is exactly the exec-resume latency.  The model
+     * is only needed by yolo/ivs later in this function.
+     *
+     * keepNetwork covers the process exec: the kernel/daemon network stays
+     * up, while the HTTP server and watchdog are process threads and must
+     * be re-created (keepServer=0).
      */
     if (!keepNetwork) {
         network_start();
@@ -323,9 +325,19 @@ int main(int argc, char *argv[]) {
             "falling back to vi0\n");
         app_config.yolo_source = 2;
     }
-    /* The exec wake path keeps the kernel/daemon network only; the HTTP
+    /* OKO: read [sleep] and the OKO_SLEEP_WAKE probe flag before any media
+     * subsystem is started; the policy thread itself starts after IVS/YOLO.
+     * heartbeat_init() must run first: sleep_policy_init() consumes the wake
+     * marker/env that the heartbeat module also needs. */
+    /* heartbeat_init()/sleep_policy_init() run in services_start(), after
+     * the HTTP server: their meta/AOV probe can block for seconds and must
+     * not delay the API. */
+
+    /*
+     * The exec wake path keeps the kernel/daemon network only; the HTTP
      * server and watchdog are process threads and are re-created below.
-     * The flag is set by the previous image before execvp(). */
+     * The flag is set by the previous image before execvp().
+     */
     int keepNetwork = getenv("OKO_EXEC_KEEP_NETWORK") != NULL;
 
     /* A HAL_ERROR inside the helper leaves main the same way it used to when
@@ -472,6 +484,41 @@ int main(int argc, char *argv[]) {
                 watchdog_start(app_config.watchdog);
         }
 
+        if (mode == SLEEP_FAST_RESUME_MEDIA) {
+            /*
+             * Alwayson shortening of the exec restart: stop only the media
+             * stack, keep the HTTP server, network and watchdog alive, then
+             * re-init the media in-process.  The API stays reachable across
+             * the pseudo-sleep and the CSI/ISP is fully restarted, so the
+             * live/aiq MIPI storm cannot happen.
+             */
+            int hbWake;
+
+            services_stop(0, 1, 1);
+            (void)sleep_policy_suspend();
+            hbWake = sleep_policy_cycle_is_heartbeat();
+            if (hbWake)
+                sleep_policy_clear_heartbeat_wake();
+            sleep_policy_begin_wake_window();
+            if (services_start(0, 1, 1) != EXIT_SUCCESS) {
+                HAL_WARNING("sleep", "media-only re-init failed; "
+                    "restarting the process\n");
+                graceful = 1;
+                keepRunning = 0;
+                break;
+            }
+            if (hbWake)
+                heartbeat_before_suspend_ex(1);
+            if (exitRequested) {
+                keepRunning = 0;
+                continue;
+            }
+            graceful = 0;
+            keepRunning = 1;
+            sleep_policy_start();
+            continue;
+        }
+
         /* exec: full teardown, then the execvp tail restarts the process. */
         {
             int aovKeepPipeline = sleep_policy_aov_keep_pipeline();
@@ -514,7 +561,8 @@ int main(int argc, char *argv[]) {
          * leaked descriptors and CMA (KI-069).
          *
          * close_range() is one syscall; the old fcntl() loop over 1024 fds
-         * cost ~3.6 s on the DUT.  Fall back to the loop on older kernels. */
+         * cost ~3.6 s on the DUT (the whole remaining API latency after the
+         * DPM/MIPI fixes).  Fall back to the loop on older kernels. */
 #ifndef __NR_close_range
 #define __NR_close_range 436
 #endif

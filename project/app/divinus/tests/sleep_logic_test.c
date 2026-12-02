@@ -33,12 +33,13 @@ static void test_fast_resume(void)
 {
     const sleep_fast_resume_mode modes[] = {
         SLEEP_FAST_RESUME_EXEC, SLEEP_FAST_RESUME_LIVE,
-        SLEEP_FAST_RESUME_STOPSTART, SLEEP_FAST_RESUME_AIQ
+        SLEEP_FAST_RESUME_STOPSTART, SLEEP_FAST_RESUME_AIQ,
+        SLEEP_FAST_RESUME_MEDIA
     };
-    const char *names[] = { "exec", "live", "stopstart", "aiq" };
-    const int teardown[] = { 1, 0, 1, 0 };
-    const int park[] = { 0, 0, 0, 1 };
-    const int restart[] = { 0, 0, 1, 0 };
+    const char *names[] = { "exec", "live", "stopstart", "aiq", "media" };
+    const int teardown[] = { 1, 0, 1, 0, 1 };
+    const int park[] = { 0, 0, 0, 1, 0 };
+    const int restart[] = { 0, 0, 1, 0, 1 };
     size_t i;
 
     for (i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

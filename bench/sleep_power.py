@@ -65,7 +65,8 @@ SERVICE = os.environ.get("OKO_EVENTS_URL", "http://127.0.0.1:8090")
 RECEIVER = os.environ.get("OKO_EVENTS_ADDR", "192.168.52.200:8090")
 COMPOSE = ROOT / "services" / "events" / "docker-compose.yml"
 
-SLEEP_KEYS = ["enable", "pmu_timer_wake", "aov_mcu", "aov_keep_isp",
+SLEEP_KEYS = ["enable", "pmu_timer_wake", "aov_mcu", "aov_mode",
+              "aov_keep_isp",
               "usb_on_motion", "usb_bind_timeout_ms", "sd_off",
               "idle_timeout_s", "wake_interval_s",
               "wake_check_s", "heartbeat", "heartbeat_interval_s",
@@ -296,6 +297,63 @@ def ssh_run(client, command, timeout=120):
     out = stdout.read().decode(errors="replace")
     err = stderr.read().decode(errors="replace")
     return stdout.channel.recv_exit_status(), out, err
+
+
+META_IMAGE = "/oem/usr/share/oko/meta.img"
+META_AE_OFFSET = 0x1C0C
+META_AE_LIVE = "0x01001c0c"
+META_AE_BACKUP = "/tmp/oko-meta-ae.bin"
+
+
+def meta_ae_apply(value, notes=None):
+    """Patch wakeup_param->ae_wakeup_mode in the on-DUT meta image."""
+    octet = "\\%03o" % value
+    command = (
+        "if [ ! -f %(bak)s ]; then cp -f %(img)s %(bak)s; fi; "
+        "printf '%(octet)s\\000\\000\\000' | dd of=%(img)s bs=1 "
+        "seek=$((%(off)d)) conv=notrunc 2>/dev/null; "
+        "echo -n 'ae='; devmem %(live)s 32") % {
+        "bak": META_AE_BACKUP, "img": META_IMAGE, "octet": octet,
+        "off": META_AE_OFFSET, "live": META_AE_LIVE}
+    try:
+        client = ssh_client()
+        try:
+            rc, out, err = ssh_run(client, command)
+        finally:
+            client.close()
+    except Exception as exc:                                # noqa: BLE001
+        if notes is not None:
+            notes.append("meta ae_wakeup_mode=%d не записан: %s" %
+                         (value, exc))
+        return False
+    log("meta ae_wakeup_mode=%d (rc %d, %s)" % (value, rc, out.strip()))
+    if rc != 0 and notes is not None:
+        notes.append("meta ae_wakeup_mode=%d: ssh rc %d (%s)" %
+                     (value, rc, err.strip()))
+    return rc == 0
+
+
+def meta_ae_restore(notes=None):
+    """Put the original meta image back and report the live hex value."""
+    command = (
+        "if [ -f %(bak)s ]; then cp -f %(bak)s %(img)s && rm -f %(bak)s; fi; "
+        "echo -n 'ae='; devmem %(live)s 32") % {
+        "bak": META_AE_BACKUP, "img": META_IMAGE, "live": META_AE_LIVE}
+    try:
+        client = ssh_client()
+        try:
+            rc, out, err = ssh_run(client, command)
+        finally:
+            client.close()
+    except Exception as exc:                                # noqa: BLE001
+        if notes is not None:
+            notes.append("meta ae_wakeup_mode не восстановлен: %s" % exc)
+        return False
+    log("meta ae_wakeup_mode restored (rc %d, %s)" % (rc, out.strip()))
+    if rc != 0 and notes is not None:
+        notes.append("meta ae_wakeup_mode restore: ssh rc %d (%s)" %
+                     (rc, err.strip()))
+    return rc == 0
 
 
 AOV_SYSFS = "/sys/devices/platform/rockchip-suspend"
@@ -1396,6 +1454,7 @@ def scenario_aov(args, outdir, events):
     """MCU/AOV wake proxy and interval wake cadence."""
     handle = start_logger(args, outdir, "setup")
     original = {}
+    meta_ae_patched = False
     notes = []
     transitions = []
     aov_counts = {}
@@ -1418,11 +1477,22 @@ def scenario_aov(args, outdir, events):
             lost_at = now_ms()
             notes.append("STM8 не отвечает уже на старте прогона (0x60 нет "
                          "в i2cdetect).")
+        alwayson = args.scenario == "alwayson"
+        aov_mcu = args.aov_mcu or alwayson
+        # The AP-only pseudo-sleep releases the ISP (keep_isp=0) and resumes
+        # through exec; media is an experiment and needs an explicit flag.
+        aov_keep = args.aov_keep_isp
+        fast_resume = args.fast_resume if alwayson else "exec"
+        if args.meta_ae is not None:
+            meta_ae_patched = meta_ae_apply(args.meta_ae, notes)
         original = snapshot_config()
         apply_sleep({
-            "enable": "true", "pmu_timer_wake": "true",
-            "aov_mcu": "true" if args.aov_mcu else "false",
-            "aov_keep_isp": "true" if args.aov_keep_isp else "false",
+            "enable": "true",
+            "pmu_timer_wake": "false" if alwayson else "true",
+            "aov_mcu": "true" if aov_mcu else "false",
+            "aov_mode": "alwayson" if alwayson else "proxy",
+            "fast_resume": fast_resume,
+            "aov_keep_isp": "true" if aov_keep else "false",
             "idle_timeout_s": str(args.idle),
             "wake_interval_s": str(args.wake_interval),
             "wake_check_s": str(args.aov_wake_check),
@@ -1433,8 +1503,11 @@ def scenario_aov(args, outdir, events):
             "sd_off": "true" if args.sd_off else "false"})
         events.write("setup", wake_interval=args.wake_interval,
                      wake_check=args.aov_wake_check,
-                     aov_mcu=args.aov_mcu,
-                     aov_keep_isp=args.aov_keep_isp,
+                     aov_mode="alwayson" if alwayson else "proxy",
+                     aov_mcu=aov_mcu,
+                     aov_keep_isp=aov_keep,
+                     fast_resume=fast_resume,
+                     meta_ae=args.meta_ae,
                      heartbeat_seconds=args.heartbeat_seconds,
                      usb_on_motion=args.usb_on_motion,
                      usb_bind_timeout_ms=args.usb_bind_timeout_ms,
@@ -1495,6 +1568,10 @@ def scenario_aov(args, outdir, events):
         handle.set_phase("restore")
         wait_reachable(180)
         restored = True
+        # Restore the meta image before the config restart so the fresh
+        # divinus loads the original ae_wakeup_mode again.
+        if meta_ae_patched:
+            meta_ae_restore(notes)
         if not args.keep_config:
             restored = restore_config(original)
             if not restored:
@@ -1547,6 +1624,23 @@ def scenario_aov(args, outdir, events):
         if lost_at is not None:
             notes.append("STM8 пропал во время прогона: motor.present=false "
                          "(ts=%d)." % lost_at)
+        if args.scenario == "alwayson":
+            if aov_counts.get("alwayson_motion"):
+                notes.append("alwayson: MCU разбудил AP по mailbox motion "
+                             "(alwayson_motion=%d)." %
+                             aov_counts["alwayson_motion"])
+            if aov_counts.get("alwayson_heartbeat"):
+                notes.append("alwayson: AP проснулся по RTC-watchdog "
+                             "(alwayson_heartbeat=%d, heartbeat_interval_s=%d)." %
+                             (aov_counts["alwayson_heartbeat"],
+                              args.heartbeat_seconds))
+            if aov_counts.get("unsupported"):
+                notes.append("alwayson: kernel вернул unsupported — idblock "
+                             "содержит вендорский MCU без A2B ENTER/READY.")
+            if not wake_times:
+                notes.append("alwayson: AP остался в WFI весь прогон "
+                             "(нет пробуждений) — long-WFI сценарий; "
+                             "проверьте last_suspend_time/suspend_stats.")
         if args.aov_mcu and aov_counts.get("timeout"):
             notes.append("aov_state=timeout на полном резюме: MCU не ответил "
                          "серию mailbox-таймаутов, divinus должен снять "
@@ -1562,7 +1656,8 @@ def scenario_aov(args, outdir, events):
                              aov_counts.get("motion")):
             notes.append("MCU ответил по mailbox (quiet/motion): "
                          "MCU-детекция работает на уровне handshake.")
-        if args.aov_mcu and not args.heartbeat_seconds and \
+        if args.aov_mcu and args.scenario != "alwayson" and \
+                not args.heartbeat_seconds and \
                 not aov_counts.get("quiet") and not aov_counts.get("motion"):
             notes.append("aov_state на резюме не quiet/motion: проверьте "
                          "handshake MCU по маркерам -h-* в UART.")
@@ -2300,8 +2395,8 @@ def heartbeat_count(since_ms=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scenario", required=True,
-                        choices=["levels", "cycle", "motion", "aov", "soak",
-                                 "peaks", "stm8", "i2c"])
+                        choices=["levels", "cycle", "motion", "aov", "alwayson",
+                                 "soak", "peaks", "stm8", "i2c"])
     parser.add_argument("--channel", type=int, default=3,
                         help="INA3221 channel of the DUT input (default 3)")
     parser.add_argument("--hz", type=float, default=None,
@@ -2347,7 +2442,15 @@ def main():
     parser.add_argument("--aov-mcu", action="store_true",
                         help="enable the AOV MCU wake proxy")
     parser.add_argument("--aov-keep-isp", action="store_true",
-                        help="keep CSI/ISP running for the MCU")
+                        help="keep CSI/ISP running for the MCU (alwayson "
+                             "defaults to 0)")
+    parser.add_argument("--fast-resume", choices=("exec", "media"),
+                        default="exec",
+                        help="fast_resume for the alwayson scenario "
+                             "(default exec; media is an experiment)")
+    parser.add_argument("--meta-ae", type=int, choices=(0, 1, 2), default=None,
+                        help="wakeup_param->ae_wakeup_mode in meta.img: "
+                             "1 force-motion, 2 force-quiet")
     parser.add_argument("--aov-seconds", type=float, default=180)
     parser.add_argument("--aov-wake-check", type=int, default=10)
     parser.add_argument("--heartbeat-seconds", type=int, default=0,
@@ -2421,7 +2524,7 @@ def main():
                 result = scenario_cycle(args, outdir, events)
             elif args.scenario == "motion":
                 result = scenario_motion(args, outdir, events)
-            elif args.scenario == "aov":
+            elif args.scenario in ("aov", "alwayson"):
                 result = scenario_aov(args, outdir, events)
             elif args.scenario == "peaks":
                 result = scenario_peaks(args, outdir, events)

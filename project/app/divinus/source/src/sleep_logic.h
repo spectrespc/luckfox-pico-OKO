@@ -15,7 +15,8 @@ typedef enum {
     SLEEP_FAST_RESUME_EXEC = 0,  /* teardown + execvp (current design) */
     SLEEP_FAST_RESUME_LIVE,      /* no teardown; live CSI/ISP across mem */
     SLEEP_FAST_RESUME_STOPSTART, /* teardown + exec, then re-init in-process */
-    SLEEP_FAST_RESUME_AIQ        /* vendor park: pause AIQ, drain VI, resume */
+    SLEEP_FAST_RESUME_AIQ,       /* vendor park: pause AIQ, drain VI, resume */
+    SLEEP_FAST_RESUME_MEDIA      /* stop/start only CSI/ISP+sdk, keep API/net */
 } sleep_fast_resume_mode;
 
 /* YAML/API spelling.  from_name() returns 0 on success, -1 on an unknown

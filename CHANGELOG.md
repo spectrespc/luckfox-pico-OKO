@@ -1654,6 +1654,31 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   `/tmp/tb_cycle.log` and a stop on the first `sfc`/`ubi` error. See
   `bench/README.md` and `TESTBENCH.md` §7-TB.
 
+### Изменено
+
+- **divinus: `fast_resume=media` и ускоренный exec-resume.** Новый режим
+  сна останавливает только медиастек (CSI/ISP/SDK), сохраняя HTTP-сервер,
+  сеть и watchdog, и переинициализирует медиа в процессе после wake; API
+  остаётся доступным весь pseudo-sleep, а CSI/ISP перезапускается, поэтому
+  MIPI-шторма нет. Порядок старта сервисов изменён: HTTP-сервер и сеть
+  поднимаются до однократной загрузки модели и STM8-пробы, чтобы
+  `/api/sleep` не задерживался на exec-resume; добавлены
+  `keepNetwork`/`keepServer` через `OKO_EXEC_KEEP_NETWORK`.
+- **bench:** обновлены `aov_resume_matrix.py` (сценарии `alwayson`,
+  `--meta-ae`, UART-монитор) и `sleep_power.py` (сценарий `alwayson`,
+  `--fast-resume media`), мелкий фикс `tftp_flash.py`.
+- **divinus: `fast_resume=media` and a faster exec resume.** The new sleep
+  mode stops only the media stack (CSI/ISP/SDK), keeps the HTTP server,
+  network and watchdog alive and re-initialises the media in-process after
+  the wake; the API stays reachable across the pseudo-sleep and the CSI/ISP
+  is restarted, so no MIPI storm. The service start order changed: the HTTP
+  server and network come up before the one-shot model load and the STM8
+  probe, so `/api/sleep` is not delayed on exec resume; `keepNetwork`/
+  `keepServer` are passed through `OKO_EXEC_KEEP_NETWORK`.
+- **bench:** `aov_resume_matrix.py` (alwayson scenario, `--meta-ae`, UART
+  monitor) and `sleep_power.py` (alwayson scenario, `--fast-resume media`)
+  updated; small `tftp_flash.py` fix.
+
 ## [0.4.0] — 2026-11-20
 
 ### Добавлено

@@ -318,6 +318,10 @@ def main():
                         help="per-command timeout, seconds")
     parser.add_argument("--no-reset", action="store_true",
                         help="stay in U-Boot instead of resetting")
+    parser.add_argument("--sys-bootargs", default=None,
+                        help="override sys_bootargs after flashing (e.g. the "
+                             "thunder-boot erofs args); default is the NAND "
+                             "UBIFS product line")
     parser.add_argument("--out", default=os.environ.get("OKO_BENCH_OUT", str(netboot.DEFAULT_OUT)),
                         help="artifact directory (default: output/bench)")
     parser.add_argument("--power-cycle", action="store_true",
@@ -386,7 +390,8 @@ def main():
                             args.timeout, partitions)
 
         # The env may still point at an NFS root from a netboot session.
-        uboot_cmd(session, f"setenv sys_bootargs '{nfs_env.NAND_BOOTARGS}'", timeout=30)
+        bootargs = args.sys_bootargs or nfs_env.NAND_BOOTARGS
+        uboot_cmd(session, f"setenv sys_bootargs '{bootargs}'", timeout=30)
         # The partition table is derived from the flashed image's .env.txt;
         # the -AOV layout moves uboot/boot/oem/userdata/rootfs by 768K.
         try:

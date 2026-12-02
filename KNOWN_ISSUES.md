@@ -794,6 +794,15 @@
   профиль без AOV — `...-SC230AI.mk` (256K idblock); переход между
   профилями требует перепрошивки idblock/разметки.
 
+  **2026-12-02, итоги TB-линии (ветка `feature/mcu-alwayson-bipc`):**
+  MCU-MD в AP-only pseudo-suspend заблокирован (A4) и на AOV, и на TB;
+  причина TB-шторма `ERR1:0x10` — `CONFIG_VIDEO_ROCKCHIP_THUNDER_BOOT_ISP=y`
+  и отсутствие `aov-reserved` у `rkcif_mipi_lvds`. Продуктовая схема на TB —
+  AP владеет ISP, PMU-таймер + сторож рестарта камеры (30 с: 44.5–57.7 мА;
+  10 с: 81.2 мА; NAND чист). В `main` перенесены фиксы распаковки и
+  `keep-mcu`, `fast_resume=media` и bench-инструменты; сама
+  alwayson-архитектура остаётся в ветке.
+
 - **KI-073. в `rk3x_i2c_irq` на I2C3 при циклах `[sleep]`.**
   2026-11-17 в AOV-прогоне (idle 30 s, `aov_mcu=1`) шина I2C3
   (`ff460000.i2c`, STM32 EC; в исходной записи было ошибочно указано

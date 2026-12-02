@@ -14,6 +14,8 @@ const char *sleep_fast_resume_name(sleep_fast_resume_mode mode)
         return "stopstart";
     case SLEEP_FAST_RESUME_AIQ:
         return "aiq";
+    case SLEEP_FAST_RESUME_MEDIA:
+        return "media";
     default:
         return "exec";
     }
@@ -43,6 +45,10 @@ int sleep_fast_resume_from_name(const char *name, sleep_fast_resume_mode *mode)
     {
         value = SLEEP_FAST_RESUME_AIQ;
     }
+    else if (strcmp(name, "media") == 0)
+    {
+        value = SLEEP_FAST_RESUME_MEDIA;
+    }
     else
     {
         return -1;
@@ -53,9 +59,11 @@ int sleep_fast_resume_from_name(const char *name, sleep_fast_resume_mode *mode)
 
 int sleep_fast_resume_teardown(sleep_fast_resume_mode mode)
 {
-    /* The live and aiq strategies keep the vendor pipeline up across mem. */
+    /* The live and aiq strategies keep the vendor pipeline up across mem;
+     * media stops/restarts it but keeps the API/network up. */
     return mode == SLEEP_FAST_RESUME_EXEC ||
-           mode == SLEEP_FAST_RESUME_STOPSTART;
+           mode == SLEEP_FAST_RESUME_STOPSTART ||
+           mode == SLEEP_FAST_RESUME_MEDIA;
 }
 
 int sleep_fast_resume_park_aiq(sleep_fast_resume_mode mode)
@@ -65,8 +73,10 @@ int sleep_fast_resume_park_aiq(sleep_fast_resume_mode mode)
 
 int sleep_fast_resume_restart_services(sleep_fast_resume_mode mode)
 {
-    /* Only stopstart re-runs the service init in the same process. */
-    return mode == SLEEP_FAST_RESUME_STOPSTART;
+    /* stopstart re-runs the full service init; media re-runs only the
+     * media-dependent services in the same process. */
+    return mode == SLEEP_FAST_RESUME_STOPSTART ||
+           mode == SLEEP_FAST_RESUME_MEDIA;
 }
 
 int sleep_fast_resume_allowed(sleep_fast_resume_mode mode,

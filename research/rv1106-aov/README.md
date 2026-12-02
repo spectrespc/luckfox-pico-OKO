@@ -949,3 +949,25 @@ curl -fsSL -o research/rv1106-aov/snapshot/rockchip-docs-aiglass/media/Rockchip_
 curl -fsSL -o research/rv1106-aov/snapshot/rockchip-docs-aiglass/media/Rockchip_Trouble_Shooting_Linux5.10_Camera_EN.pdf "$AIGLASS/rk_docs/en/media/Rockchip_Trouble_Shooting_Linux5.10_Camera_EN.pdf"
 sha256sum research/rv1106-aov/snapshot/rockchip-docs-aiglass/*/*.pdf
 ```
+## D2/TB: итоги экспериментальной линии (ветка `feature/mcu-alwayson-bipc`)
+
+Полная история и цифры — в ветке (`research/rv1106-aov/README.md` §D2.9,
+76 коммитов); в `main` перенесены только независимые фиксы и инструменты.
+
+- **A4 подтверждён:** в AP-only pseudo-suspend (AP в WFI, PMU FSM off) MCU
+  после DPM suspend не получает ISP-кадры/статистику (`ISP_GET_STATS`
+  виснет, `ris/mis=0`); `aov_keep_isp=1` даёт KI-071, pre-ENTER ломается
+  на общем I2C4. Воспроизведено и на AOV-, и на TB-образе. Поэтому
+  «MCU-MD + wake-proxy» архитектурно заблокирован.
+- **TB AP-камера:** причина `mipi-csi2-hw ERR1:0x10 (fs/fe mis)` —
+  `CONFIG_VIDEO_ROCKCHIP_THUNDER_BOOT_ISP=y` (в AOV-ядре выключен) и
+  отсутствие `aov-reserved` у `rkcif_mipi_lvds`; после их правки AP
+  стримит (RTSP H265 `/live/0`).
+- **Продуктовая схема на TB:** AP владеет ISP, PMU-таймер будит AP,
+  после deep-resume сторож переоткрывает камеру (`suspend_stats` →
+  `setsid rkipc`): 30 с — 57.7 мА (стенд) / 44.5 мА (демон за час),
+  10 с — 81.2 мА; NAND-ошибок нет; 2-часовой soak 165 циклов.
+- **В `main` из этого перенесено:** фикс распаковки (`rockchip_decompress`),
+  `keep-mcu` (`rockchip_thunderboot_service`), `fast_resume=media` и
+  ускоренный exec-resume в divinus, `bench/tb_wake_cycle.py` и обновлённые
+  bench-инструменты.

@@ -880,7 +880,7 @@ restart to apply them (the response says so).
 | POST | `usb_on_motion` | `1`/`0` — unbind the USB host before `mem`; bind it back only on a motion wake |
 | POST | `usb_bind_timeout_ms` | `0..10000` — how long to wait for the sysfs bind/unbind to settle; `0` disables the wait (default `2000`) |
 | POST | `sd_off` | `1`/`0` — unmount and unbind the microSD before `mem`, remount on resume (default `0`) |
-| POST | `fast_resume` | `exec`, `live`, `stopstart` or `aiq` — resume strategy (default `exec`) |
+| POST | `fast_resume` | `exec`, `live`, `stopstart`, `aiq` or `media` — resume strategy (default `exec`); `media` restarts only the media stack and keeps the API/network up |
 | POST | `idle_timeout_s`, `wake_interval_s`, `wake_check_s` | Positive seconds |
 | POST | `heartbeat`, `heartbeat_interval_s`, `heartbeat_retries` | Proof-of-life snapshot and its cadence |
 | POST | `motion=1` | Bench-only motion injection (needs `OKO_BENCH_API` in the environment) |

@@ -7,9 +7,22 @@ first HTTP/TCP answer, `/api/status` 200, a JPEG > 1000 B, the divinus thread
 count, the dmesg counters of `mipi-csi2-hw ERR` / `mpp: ctx is no found`, the
 listener on :80, `pidof` and the dmabuf/RSS/fd footprint.
 
-Modes: `exec` (V0 baseline), `live` (V1), `stopstart` (V2), `aiq` (V3).  The
-mode is written through `POST /api/sleep?fast_resume=...`; the running process
-does not apply live settings, so divinus is restarted (SIGHUP) afterwards.
+Modes: `exec` (V0 baseline), `live` (V1), `stopstart` (V2), `aiq` (V3),
+`alwayson` (AP-only pseudo-sleep with `fast_resume=exec`, `aov_keep_isp=0`).
+The mode is written through `POST /api/sleep?fast_resume=...`; the running
+process does not apply live settings, so divinus is restarted (SIGHUP)
+afterwards.
+
+alwayson additions: `--meta-ae 0|1|2` patches `wakeup_param->ae_wakeup_mode`
+in `/oem/usr/share/oko/meta.img` (byte 0x1c0c; backup in
+`/tmp/oko-meta-ae.bin`, restored in `finally`), `--fast-resume exec|media`
+selects the resume path, `--heartbeat-interval` sets the RTC watchdog
+(default `--interval`, 0 disables).  The read-only bridge UART monitor
+(`--uart-host:--uart-port`, default `192.168.52.17:2324`) is captured to
+`uart.log` and the markers `alwayson: enter`, `alwayson: md, resume`,
+`-ao-enter-`, `-ao-wake-`, `-ao-keep-clocks-` and `-ao-timeout-` give the
+MCU-side ENTER→MD and wake→API latencies per cycle.  A bridge auth session
+is not opened (the monitor needs none).
 
 Config per run (overridable): enable=1, aov_mcu=0, aov_keep_isp=0,
 usb_on_motion=1, idle_timeout_s=15, wake_interval_s=--interval,
@@ -56,7 +69,7 @@ USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 SSH_USER = os.environ.get("OKO_DUT_SSH_USER", "root")
 SSH_PASSWORD = os.environ.get("OKO_DUT_SSH_PASSWORD", "luckfox")
-MODES = ("exec", "live", "stopstart", "aiq")
+MODES = ("exec", "live", "stopstart", "aiq", "alwayson")
 SUSPEND_TIME = "/sys/kernel/wakeup_reasons/last_suspend_time"
 
 # One round trip over SSH: process footprint, kernel resume path and the two
@@ -71,6 +84,7 @@ PROBE_CMD = (
     "printf 'SUSPEND:%s\\n' \"$(cat " + SUSPEND_TIME + " 2>&1)\";"
     "printf 'MIPI:%s\\n' \"$(dmesg | grep -c 'mipi-csi2-hw ERR')\";"
     "printf 'CTX:%s\\n' \"$(dmesg | grep -c 'ctx is no found')\";"
+    "printf 'CSISIZE:%s\\n' \"$(dmesg | grep -c 'csi size err')\";"
     "printf 'SFC:%s\\n' \"$(dmesg | grep -cE 'rockchip-sfc.*(timeout|failed)')\";"
     "printf 'UBIERR:%s\\n' \"$(dmesg | grep -c 'ubi_io_.*error')\";"
     "printf 'LISTEN:%s\\n' \"$(netstat -ltn 2>/dev/null | grep -c ':80 ')\";"
@@ -213,6 +227,8 @@ def parse_probe(text):
             out["mipi_total"] = int(value) if value.isdigit() else None
         elif key == "CTX":
             out["ctx_total"] = int(value) if value.isdigit() else None
+        elif key == "CSISIZE":
+            out["csi_total"] = int(value) if value.isdigit() else None
         elif key == "SFC":
             out["sfc_total"] = int(value) if value.isdigit() else None
         elif key == "UBIERR":
@@ -252,21 +268,158 @@ def restart_streamer():
 
 
 # --------------------------------------------------------------------------
+# UART monitor (bridge read-only :2324) and the meta ae_wakeup_mode byte
+
+META_IMAGE = "/oem/usr/share/oko/meta.img"
+META_AE_OFFSET = 0x1C0C
+META_AE_LIVE = 0x01001C0C       # 0x1000000 + WAKEUP_PARAM_OFFSET + 3*4
+META_AE_BACKUP = "/tmp/oko-meta-ae.bin"
+
+UART_MARKERS = (
+    "alwayson: ae_wakeup_mode", "alwayson: enter", "alwayson: stream on",
+    "alwayson: md, resume", "alwayson: forced-quiet", "alwayson: stopped",
+    "alwayson: wait cmd", "alwayson: loop cmd",
+    "-ao-enter-", "-ao-wake-", "-ao-keep-clocks-", "-ao-timeout-",
+    "-ao-no-ready-wait-", "-ao-ready-cmd-", "-ao-wfi-",
+)
+
+
+class UartMonitor(threading.Thread):
+    """Read the bridge UART monitor (:2324) and timestamp the AOV markers.
+
+    The monitor is read-only, so no bridge auth session is opened.  Bytes go
+    verbatim to uart.log; markers are found on a 64-byte overlap so a marker
+    split between two recv() chunks is still counted once.
+    """
+
+    def __init__(self, host, port, path):
+        super().__init__(daemon=True)
+        self.host = host
+        self.port = port
+        self.path = Path(path)
+        self.stop_event = threading.Event()
+        self.events = []
+        self.nbytes = 0
+        self.error = None
+        self._carry = ""
+
+    def run(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            conn = socket.create_connection((self.host, self.port), timeout=8)
+            conn.settimeout(0.5)
+        except Exception as exc:                            # noqa: BLE001
+            self.error = str(exc)
+            log("uart monitor: %s" % self.error)
+            return
+        with open(self.path, "wb") as out:
+            while not self.stop_event.is_set():
+                try:
+                    data = conn.recv(65536)
+                except socket.timeout:
+                    continue
+                except OSError as exc:                      # noqa: BLE001
+                    self.error = str(exc)
+                    break
+                if not data:
+                    break
+                out.write(data)
+                out.flush()
+                self.nbytes += len(data)
+                self._scan(data.decode(errors="replace"))
+        conn.close()
+
+    def _scan(self, text):
+        carry = self._carry
+        window = carry + text
+        now = time.time()
+        for marker in UART_MARKERS:
+            start = 0
+            while True:
+                index = window.find(marker, start)
+                if index < 0:
+                    break
+                # A hit fully inside the carry was recorded on the last chunk.
+                if index + len(marker) > len(carry):
+                    self.events.append({"t": now, "name": marker})
+                start = index + len(marker)
+        self._carry = window[-64:]
+
+    def close(self):
+        self.stop_event.set()
+
+    def mark(self):
+        return len(self.events)
+
+    def slice(self, start):
+        return self.events[start:]
+
+    @staticmethod
+    def first(events, name, after=None):
+        for event in events:
+            if event["name"] != name:
+                continue
+            if after is not None and event["t"] < after:
+                continue
+            return event["t"]
+        return None
+
+
+def meta_ae_apply(value):
+    """Write wakeup_param->ae_wakeup_mode and return the live hex value."""
+    if value is None:
+        return None
+    octet = "\\%03o" % value
+    command = (
+        "if [ ! -f %(bak)s ]; then cp -f %(img)s %(bak)s; fi; "
+        "printf '%(octet)s\\000\\000\\000' | dd of=%(img)s bs=1 "
+        "seek=$((%(off)d)) conv=notrunc 2>/dev/null; "
+        "echo -n 'ae='; devmem %(live)s 32") % {
+        "bak": META_AE_BACKUP, "img": META_IMAGE, "octet": octet,
+        "off": META_AE_OFFSET, "live": "0x%08x" % META_AE_LIVE}
+    rc = ssh_command(command)
+    log("meta ae_wakeup_mode=%d (ssh rc %d)" % (value, rc))
+    return rc
+
+
+def meta_ae_restore():
+    """Put the original meta image back and report the live hex value."""
+    command = (
+        "if [ -f %(bak)s ]; then cp -f %(bak)s %(img)s && rm -f %(bak)s; fi; "
+        "echo -n 'ae='; devmem %(live)s 32") % {
+        "bak": META_AE_BACKUP, "img": META_IMAGE,
+        "live": "0x%08x" % META_AE_LIVE}
+    rc = ssh_command(command)
+    log("meta ae_wakeup_mode restored (ssh rc %d)" % rc)
+    return rc
+
+
+# --------------------------------------------------------------------------
 # Run configuration
 
 
 def apply_config(args):
+    alwayson = args.mode == "alwayson"
+    # alwayson is an aov_mode, not a fast_resume strategy; the only
+    # production resume path (exec) stays in force and the AP releases the
+    # ISP (keep_isp=0).  media/keep_isp=1 need explicit flags.
+    fast_resume = args.fast_resume if alwayson else args.mode
+    aov_keep = args.aov and not alwayson
+    heartbeat_s = (args.heartbeat_interval if args.heartbeat_interval is not None
+                   else (args.interval if alwayson else 0))
     values = {
         "enable": "true",
-        "pmu_timer_wake": "true",
-        "aov_mcu": "true" if args.aov else "false",
-        "aov_keep_isp": "true" if args.aov else "false",
+        "pmu_timer_wake": "false" if alwayson else "true",
+        "aov_mcu": "true" if (args.aov or alwayson) else "false",
+        "aov_mode": "alwayson" if alwayson else "proxy",
+        "aov_keep_isp": "true" if aov_keep else "false",
         "usb_on_motion": "false" if args.no_usb_on_motion else "true",
         "idle_timeout_s": str(args.idle),
         "wake_interval_s": str(args.interval),
         "wake_check_s": str(args.wake_check),
-        "heartbeat": "false",
-        "fast_resume": args.mode,
+        "heartbeat": "true" if heartbeat_s > 0 else "false",
+        "heartbeat_interval_s": str(heartbeat_s),
+        "fast_resume": fast_resume,
     }
     status, dec = post_sleep(values)
     if status != 200 or dec.get("error"):
@@ -275,17 +428,19 @@ def apply_config(args):
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         dec = sleep_config(timeout=1.5)
-        if (dec and dec.get("fast_resume") == args.mode and
-                dec.get("enable") is True):
-            log("config applied: fast_resume=%s (restart=%s)" %
-                (args.mode, how))
+        if (dec and dec.get("fast_resume") == fast_resume and
+                dec.get("enable") is True and
+                (not alwayson or dec.get("aov_mode") == "alwayson")):
+            log("config applied: fast_resume=%s aov_mode=%s (restart=%s)" %
+                (fast_resume, "alwayson" if alwayson else "proxy", how))
             return values, dec
         time.sleep(1.0)
-    raise RuntimeError("divinus did not come back with fast_resume=%s" %
-                       args.mode)
+    raise RuntimeError("divinus did not come back with fast_resume=%s aov_mode=%s" %
+                       (fast_resume, "alwayson" if alwayson else "proxy"))
 
 
-SLEEP_KEYS = ("enable", "pmu_timer_wake", "aov_mcu", "aov_keep_isp",
+SLEEP_KEYS = ("enable", "pmu_timer_wake", "aov_mcu", "aov_mode",
+              "aov_keep_isp",
               "usb_on_motion", "idle_timeout_s", "wake_interval_s",
               "wake_check_s", "heartbeat", "fast_resume")
 
@@ -346,18 +501,21 @@ def measure_cycle(args, down_at):
     # within a few hundred ms; a device that goes down again ends the poll.
     api_deadline = time.monotonic() + args.api_timeout
     status = 0
+    t_api_epoch = None
     while time.monotonic() < api_deadline:
         # The restarted process re-runs network_start() and the PHY/RMII link
         # flaps; a single failed connect is not a lost window, so the poll
         # only stops at the deadline or on 200.
         status, _payload = http("/api/status", timeout=1.0)
         if status == 200:
+            t_api_epoch = time.time()
             break
         time.sleep(0.1)
     t_api = time.monotonic()
     record["api_status"] = status
     record["api_ms"] = round((t_api - t_connect) * 1000.0)
     record["t_api_after_connect_s"] = round(t_api - t_connect, 3)
+    record["t_api_epoch"] = t_api_epoch
 
     jstatus, jpeg = 0, b""
     for _attempt in range(3):
@@ -373,6 +531,8 @@ def measure_cycle(args, down_at):
 
     dec = sleep_config(timeout=1.5) or {}
     record["state"] = dec.get("state")
+    record["aov_state"] = dec.get("aov_state")
+    record["timeout_streak"] = dec.get("timeout_streak")
 
     worker.join(timeout=args.probe_timeout)
     if worker.is_alive():
@@ -423,11 +583,12 @@ def counter_delta(current, previous):
     return current - previous, False
 
 
-def run_cycles(args, baseline=None, cycles=None):
+def run_cycles(args, baseline=None, cycles=None, uart=None):
     if cycles is None:
         cycles = []
     prev = {"mipi": (baseline or {}).get("mipi_total"),
             "ctx": (baseline or {}).get("ctx_total"),
+            "csi": (baseline or {}).get("csi_total"),
             "sfc": (baseline or {}).get("sfc_total"),
             "ubi": (baseline or {}).get("ubi_total"),
             "pid": (baseline or {}).get("pid"),
@@ -435,6 +596,7 @@ def run_cycles(args, baseline=None, cycles=None):
     n = 0
     while n < args.cycles:
         # Wait for the policy to enter mem: both listeners must be gone.
+        uart_mark = uart.mark() if uart else 0
         down_deadline = time.monotonic() + args.idle + args.interval + 90
         down_at = None
         while time.monotonic() < down_deadline:
@@ -452,14 +614,39 @@ def run_cycles(args, baseline=None, cycles=None):
         n += 1
         record["n"] = n
 
+        # Correlate the kernel/MCU markers with the measured API window.
+        if uart:
+            events = uart.slice(uart_mark)
+            enter = uart.first(events, "alwayson: enter")
+            resume = uart.first(events, "alwayson: md, resume", after=enter)
+            ao_wake = uart.first(events, "-ao-wake-", after=enter)
+            ao_enter = uart.first(events, "-ao-enter-", after=enter)
+            record["uart_enter_s"] = round(enter, 3) if enter else None
+            record["ao_enter_s"] = round(ao_enter, 3) if ao_enter else None
+            record["ao_wake_s"] = round(ao_wake, 3) if ao_wake else None
+            record["md_resume_s"] = round(resume, 3) if resume else None
+            if enter and resume:
+                record["enter_to_resume_s"] = round(resume - enter, 3)
+            if ao_enter and ao_wake:
+                record["ao_enter_to_wake_s"] = round(ao_wake - ao_enter, 3)
+            if ao_wake and record.get("t_api_epoch"):
+                record["wake_to_api_uart_s"] = round(
+                    record["t_api_epoch"] - ao_wake, 3)
+            record["uart_markers"] = [event["name"] for event in events]
+            record["uart_timeout"] = any(
+                event["name"].startswith("-ao-timeout-") for event in events)
+
         mipi = record.get("mipi_total")
         ctx = record.get("ctx_total")
+        csi = record.get("csi_total")
         sfc = record.get("sfc_total")
         ubi = record.get("ubi_total")
         record["mipi_delta"], record["mipi_reset"] = counter_delta(
             mipi, prev["mipi"])
         record["ctx_delta"], record["ctx_reset"] = counter_delta(
             ctx, prev["ctx"])
+        record["csi_delta"], record["csi_reset"] = counter_delta(
+            csi, prev["csi"])
         record["sfc_delta"], record["sfc_reset"] = counter_delta(
             sfc, prev["sfc"])
         record["ubi_delta"], record["ubi_reset"] = counter_delta(
@@ -468,7 +655,8 @@ def run_cycles(args, baseline=None, cycles=None):
         # The current value is then the whole content of the fresh ring, so it
         # is counted as new instead of hiding a storm behind a zero delta.
         record["counter_reset"] = any(record.get(key) for key in
-                                      ("mipi_reset", "ctx_reset", "sfc_reset",
+                                      ("mipi_reset", "ctx_reset",
+                                       "csi_reset", "sfc_reset",
                                        "ubi_reset"))
         record["pid_changed"] = (prev["pid"] is not None and
                                  record.get("pid") is not None and
@@ -477,6 +665,8 @@ def run_cycles(args, baseline=None, cycles=None):
             prev["mipi"] = mipi
         if ctx is not None:
             prev["ctx"] = ctx
+        if csi is not None:
+            prev["csi"] = csi
         if sfc is not None:
             prev["sfc"] = sfc
         if ubi is not None:
@@ -486,13 +676,16 @@ def run_cycles(args, baseline=None, cycles=None):
         record["pid_stable"] = not record["pid_changed"]
 
         log("cycle %d/%d: resume=%s api=%sms jpeg=%sms threads=%s "
-            "mipi=+%s ctx=+%s sfc=+%s ubi=+%s listen=%s pid=%s%s%s" % (
+            "mipi=+%s ctx=+%s csi=+%s sfc=+%s ubi=+%s listen=%s pid=%s "
+            "enter→md=%s wake→api=%s aov=%s%s%s" % (
                 n, args.cycles, record.get("resume_s"),
                 record.get("api_ms"), record.get("jpeg_ms"),
                 record.get("threads"), record.get("mipi_delta"),
-                record.get("ctx_delta"), record.get("sfc_delta"),
-                record.get("ubi_delta"), record.get("listen80"),
-                record.get("pid"),
+                record.get("ctx_delta"), record.get("csi_delta"),
+                record.get("sfc_delta"), record.get("ubi_delta"),
+                record.get("listen80"), record.get("pid"),
+                record.get("enter_to_resume_s"),
+                record.get("wake_to_api_uart_s"), record.get("aov_state"),
                 " counter_reset" if record.get("counter_reset") else "",
                 "" if not record.get("ssh_error")
                 else " ssh_err=%s" % record["ssh_error"]))
@@ -505,6 +698,18 @@ def run_cycles(args, baseline=None, cycles=None):
                 raise RuntimeError(
                     "NAND sfc error appeared (KI-071): %d new line(s)" %
                     sfc_sum)
+        if args.stop_on_ubi is not None and args.stop_on_ubi >= 0:
+            ubi_sum = sum(r["ubi_delta"] for r in cycles
+                          if r.get("ubi_delta"))
+            if ubi_sum > args.stop_on_ubi:
+                raise RuntimeError(
+                    "UBIFS error appeared (KI-071): %d new line(s)" % ubi_sum)
+        if args.stop_on_csi is not None and args.stop_on_csi >= 0:
+            csi_sum = sum(r["csi_delta"] for r in cycles
+                          if r.get("csi_delta"))
+            if csi_sum > args.stop_on_csi:
+                raise RuntimeError("csi size err total %d > %d" %
+                                   (csi_sum, args.stop_on_csi))
         if args.stop_on_mipi is not None and args.stop_on_mipi >= 0:
             mipi_sum = sum(r["mipi_delta"] for r in cycles
                            if r.get("mipi_delta"))
@@ -538,12 +743,19 @@ def summary(cycles):
     resume = values("resume_s")
     api = values("wake_to_api_s")
     jpeg = values("wake_to_jpeg_s")
+    enter_md = values("enter_to_resume_s")
+    wake_api = values("wake_to_api_uart_s")
     mipi = sum(c["mipi_delta"] for c in cycles if c.get("mipi_delta"))
     ctx = sum(c["ctx_delta"] for c in cycles if c.get("ctx_delta"))
+    csi = sum(c["csi_delta"] for c in cycles if c.get("csi_delta"))
     sfc = sum(c["sfc_delta"] for c in cycles if c.get("sfc_delta"))
     ubi = sum(c["ubi_delta"] for c in cycles if c.get("ubi_delta"))
     resets = sum(1 for c in cycles if c.get("counter_reset"))
     threads = values("threads")
+    aov_states = {}
+    for cycle in cycles:
+        key = cycle.get("aov_state") or "unknown"
+        aov_states[key] = aov_states.get(key, 0) + 1
     return {
         "cycles": len(cycles),
         "api_ok": sum(1 for c in cycles if c.get("api_status") == 200),
@@ -556,12 +768,20 @@ def summary(cycles):
         "wake_to_api_s_p90": percentile(api, 0.9),
         "wake_to_jpeg_s_median": percentile(jpeg, 0.5),
         "wake_to_jpeg_s_p90": percentile(jpeg, 0.9),
+        "enter_to_md_s_median": percentile(enter_md, 0.5),
+        "enter_to_md_s_p90": percentile(enter_md, 0.9),
+        "enter_to_md_s_max": max(enter_md) if enter_md else None,
+        "wake_to_api_uart_s_median": percentile(wake_api, 0.5),
+        "wake_to_api_uart_s_p90": percentile(wake_api, 0.9),
+        "aov_states": aov_states,
+        "timeouts": sum(1 for c in cycles if c.get("uart_timeout")),
         "threads_min": min(threads) if threads else None,
         "threads_median": percentile(threads, 0.5),
         "threads_max": max(threads) if threads else None,
         "pid_changes": sum(1 for c in cycles if c.get("pid_changed")),
         "mipi_total": mipi,
         "ctx_total": ctx,
+        "csi_total": csi,
         "sfc_total": sfc,
         "ubi_total": ubi,
         "counter_resets": resets,
@@ -606,9 +826,19 @@ def write_report(path, args, meta, cycles, stats):
          "0 (не exec)" if args.mode != "exec" else "каждый цикл (exec)"),
         ("mipi-csi2-hw ERR, суммарно", stats["mipi_total"], "0"),
         ("mpp ctx is no found, суммарно", stats["ctx_total"], "0"),
+        ("csi size err, суммарно", stats["csi_total"], "0"),
         ("NAND sfc/ubi ошибки, суммарно",
          "%s / %s" % (stats["sfc_total"], stats["ubi_total"]),
          "0 (KI-071)"),
+        ("alwayson: ENTER→MD, медиана/ p90 / max, с",
+         "%s / %s / %s" % (stats["enter_to_md_s_median"],
+                           stats["enter_to_md_s_p90"],
+                           stats["enter_to_md_s_max"]), "≤ 5.0"),
+        ("-ao-wake→API, медиана/ p90, с",
+         "%s / %s" % (stats["wake_to_api_uart_s_median"],
+                      stats["wake_to_api_uart_s_p90"]), "≤ 3.0"),
+        ("aov_state на циклах", stats["aov_states"], "alwayson_motion"),
+        ("-ao-timeout- на циклах", stats["timeouts"], "0"),
         ("сбросов счётчиков dmesg (кольцо/ребут)",
          stats["counter_resets"], "0"),
         ("циклов без :80", stats["listen_missing"], "0"),
@@ -620,14 +850,20 @@ def write_report(path, args, meta, cycles, stats):
         lines.append("| %s | %s | %s |" % (name, value, limit))
     lines += ["", "## Циклы", ""]
     show = cycles if len(cycles) <= 60 else cycles[:30] + cycles[-30:]
-    lines += ["| # | сон, с | resume, с | API, мс | JPEG, мс | потоки | "
-              "mipi | ctx | :80 | PID |", "|---|---|---|---|---|---|---|---|---|---|"]
+    lines += ["| # | сон, с | resume, с | API, мс | JPEG, мс | ENTER→MD, с | "
+              "wake→API, с | aov_state | mipi | csi | sfc | ubi | :80 | PID |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for cycle in show:
-        lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            cycle["n"], cycle.get("sleep_s"), cycle.get("resume_s"),
-            cycle.get("api_ms"), cycle.get("jpeg_ms"), cycle.get("threads"),
-            cycle.get("mipi_delta"), cycle.get("ctx_delta"),
-            cycle.get("listen80"), cycle.get("pid")))
+        lines.append(
+            "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | "
+            "%s | %s |" % (
+                cycle["n"], cycle.get("sleep_s"), cycle.get("resume_s"),
+                cycle.get("api_ms"), cycle.get("jpeg_ms"),
+                cycle.get("enter_to_resume_s"),
+                cycle.get("wake_to_api_uart_s"), cycle.get("aov_state"),
+                cycle.get("mipi_delta"), cycle.get("csi_delta"),
+                cycle.get("sfc_delta"), cycle.get("ubi_delta"),
+                cycle.get("listen80"), cycle.get("pid")))
     if len(cycles) > len(show):
         lines.append("")
         lines.append("_Показаны первые и последние 30 циклов; полный набор — "
@@ -680,7 +916,18 @@ def main():
     parser.add_argument("--idle", type=int, default=15)
     parser.add_argument("--wake-check", type=int, default=5)
     parser.add_argument("--aov", action="store_true",
-                        help="aov_mcu=1 + aov_keep_isp=1 (двухуровневый сон)")
+                        help="aov_mcu=1 + aov_keep_isp=1 (двухуровневый сон; "
+                             "для alwayson keep_isp остаётся 0)")
+    parser.add_argument("--fast-resume", choices=("exec", "media"),
+                        default="exec",
+                        help="fast_resume для alwayson (по умолчанию exec; "
+                             "media — эксперимент)")
+    parser.add_argument("--heartbeat-interval", type=int, default=None,
+                        help="RTC-watchdog alwayson в секундах (по умолчанию "
+                             "равен --interval, 0 выключает watchdog)")
+    parser.add_argument("--meta-ae", type=int, choices=(0, 1, 2), default=None,
+                        help="wakeup_param->ae_wakeup_mode в meta.img: "
+                             "1 форс-motion, 2 форс-quiet; 0/omit — не трогать")
     parser.add_argument("--no-usb-on-motion", action="store_true",
                         help="держать USB-хост привязанным (usb_on_motion=0)")
     parser.add_argument("--host", default=HOST)
@@ -693,6 +940,18 @@ def main():
     parser.add_argument("--stop-on-sfc", type=int, default=0,
                         help="прервать прогон при новых ошибках NAND (KI-071); "
                              "-1 отключает")
+    parser.add_argument("--stop-on-ubi", type=int, default=0,
+                        help="прервать прогон при новых UBIFS-ошибках; "
+                             "-1 отключает")
+    parser.add_argument("--stop-on-csi", type=int, default=0,
+                        help="прервать прогон при новых `csi size err`; "
+                             "-1 отключает")
+    parser.add_argument("--uart-host",
+                        default=os.environ.get("OKO_BRIDGE", "192.168.52.17"),
+                        help="ESP32-мост для read-only UART-монитора")
+    parser.add_argument("--uart-port", type=int, default=2324)
+    parser.add_argument("--no-uart", action="store_true",
+                        help="не захватывать UART-монитор")
     parser.add_argument("--keep-config", action="store_true")
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT))
     args = parser.parse_args()
@@ -709,18 +968,30 @@ def main():
     original = {}
     cycles = []
     stopped = None
+    uart = None
+    meta_ae_patched = False
     try:
         if not wait_http(60):
             raise RuntimeError("DUT is not reachable before the run")
+        if not args.no_uart:
+            uart = UartMonitor(args.uart_host, args.uart_port,
+                               outdir / "uart.log")
+            uart.start()
+            time.sleep(0.5)
         original = snapshot_config()
         log("original [sleep]: %s" % original)
         baseline = ssh_probe()
-        log("baseline: threads=%s mipi=%s ctx=%s pid=%s" % (
+        log("baseline: threads=%s mipi=%s ctx=%s csi=%s pid=%s" % (
             baseline.get("threads"), baseline.get("mipi_total"),
-            baseline.get("ctx_total"), baseline.get("pid")))
+            baseline.get("ctx_total"), baseline.get("csi_total"),
+            baseline.get("pid")))
         meta["baseline"] = baseline
+        if args.meta_ae is not None:
+            meta_ae_apply(args.meta_ae)
+            meta_ae_patched = True
+            meta["meta_ae"] = args.meta_ae
         apply_config(args)
-        run_cycles(args, baseline, cycles)
+        run_cycles(args, baseline, cycles, uart)
     except KeyboardInterrupt:
         stopped = "interrupted"
     except Exception as exc:                                # noqa: BLE001
@@ -728,8 +999,20 @@ def main():
         log("run stopped: %s" % stopped)
     finally:
         restored = True
+        if meta_ae_patched:
+            meta_ae_restore()
         if original and not args.keep_config:
             restored = restore_config(original)
+        elif meta_ae_patched:
+            # The restored meta only reaches DDR when divinus arms again.
+            restart_streamer()
+        if uart is not None:
+            uart.close()
+            time.sleep(0.5)
+            meta["uart_bytes"] = uart.nbytes
+            meta["uart_events"] = len(uart.events)
+            if uart.error:
+                meta["uart_error"] = uart.error
         meta["finished"] = datetime.now().isoformat(timespec="seconds")
         meta["restored"] = restored
         meta["stopped"] = stopped

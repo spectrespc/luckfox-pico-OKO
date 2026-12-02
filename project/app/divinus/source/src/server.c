@@ -6616,7 +6616,7 @@ if (EQUALS(req->uri, "/api/storage")) {
 
                     if (sleep_fast_resume_from_name(value, &mode) != 0) {
                         reply_error(req->clntFd, "blocked",
-                            "fast_resume must be exec, live, stopstart or aiq",
+                            "fast_resume must be exec, live, stopstart, aiq or media",
                             "");
                         return;
                     }
