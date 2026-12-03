@@ -38,6 +38,8 @@
 # матрица API и WebUI на стенде
 bench/run.sh api_check.py
 bench/run.sh ui_check.py            # нужен Playwright + Chromium
+bench/run.sh live_video_check.py --mode rc --cycles 100 --no-substream
+bench/run.sh live_video_check.py --mode res --cycles 200
 
 # состав образа: обязательные файлы на месте, вырезанных нет
 tools/native/check_image_contents.sh
@@ -66,6 +68,13 @@ bench/run.sh dut.py --host 192.168.52.33 'cat /proc/device-tree/usbdrd/usb@ffb00
   ~28 МиБ): квота загрузки 3 МиБ на модель достижима, помещается несколько
   моделей. Раздел `userdata` расширен с 10 до 40 МБ за счёт `rootfs`
   (198→168 МБ); прошивка — только полным `update.img`.
+- Живая перенастройка энкодера: `/api/mp4` и `/api/substream` меняют
+  `fps`/`gop`/`bitrate`/`mode` через `GetChnAttr → SetChnAttr` + IDR без
+  пересоздания канала и обрыва RTSP (`applied:live`); при
+  `[venc] resolution_mode: live` так же меняется `width/height`
+  (`applied:live-resize`, RGN `SetAttr`, IDR). `codec`, `profile` и `enable`
+  применяются graceful-рестартом приложения (`applied:restart`), потому что
+  частичный destroy/recreate VENC ломает RGN-привязку (KI-083).
 - Ручная правка YAML санитизируется при старте: HDR откатывается,
   `osd.scope=all` приводится к `main`.
 - Шрифт OSD — ASCII без кириллицы; текст OSD пишется латиницей.
@@ -192,7 +201,12 @@ datasheet: [RV1106 Datasheet Rev 2.0](https://rockchip.fr/RV1106%20datasheet%20V
 Partitions: `env` 256K, `idblock` 256K, `uboot` 512K, `boot` 6M,
 `oem` 40M, `userdata` 40M, `rootfs` 168M. Active DTS:
 `rv1106g-luckfox-pico-pro-max-sc230ai.dts`. Media stack: `divinus` (OpenIPC),
-H.265/H.264, JPEG, RTSP, WebUI. NPU stack: `rknpu` driver 0.9.8 (`20240828`,
+H.265/H.264, JPEG, RTSP, WebUI; `/api/mp4` and `/api/substream` apply
+FPS/GOP/bitrate/RC-mode live through `GetChnAttr → SetChnAttr` plus an IDR
+(`applied:live`); with `[venc] resolution_mode: live` the same applies to
+`width/height` (`applied:live-resize`, RGN `SetAttr`, IDR), while codec,
+profile and enable use a graceful application restart (`applied:restart`),
+because a partial VENC destroy/recreate invalidates the RGN mapping (KI-083). NPU stack: `rknpu` driver 0.9.8 (`20240828`,
 non-IOMMU) with the `librknnmrt.so` 1.6.0 mini-runtime and an optional second
 `librknnmrt2.so` **2.5.0** (`yolo.runtime: 2`, YOLOv5 and YOLO11 RKOPT), optional RGA NV12→RGB888
 over dma-buf fds (`yolo.convert: rga`) and detection boxes on the stream

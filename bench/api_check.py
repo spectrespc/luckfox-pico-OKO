@@ -774,6 +774,107 @@ def feature_checks(failures, checks):
     return checks
 
 
+def venc_live_checks(failures, checks):
+    """The live VENC contract: rc-only changes are applied without a restart,
+    out-of-range values leave the configuration untouched, and a size above
+    the VPSS group is a 400 in live resolution mode."""
+    status, _headers, body = request("/api/mp4")
+    try:
+        mp4 = json.loads(body.decode())
+    except Exception:                              # noqa: BLE001
+        mp4 = {}
+    checks += 1
+    if status != 200 or "applied" not in mp4 or \
+            mp4.get("resolution_mode") not in ("live", "restart"):
+        failures.append("/api/mp4 live fields: HTTP %s %r" % (status, mp4))
+    print("GET  %-18s %s mode=%s" % ("/api/mp4", status,
+        mp4.get("resolution_mode", "?")))
+
+    for key in ("bitrate", "gop", "fps"):
+        if key not in mp4:
+            continue
+        status, _headers, body = request("/api/mp4?%s=%s" % (key, mp4[key]),
+            "POST", b"")
+        try:
+            dec = json.loads(body.decode())
+        except Exception:                          # noqa: BLE001
+            dec = {}
+        checks += 1
+        if status != 200 or dec.get("applied") != "live":
+            failures.append("/api/mp4?%s: HTTP %s applied=%r" %
+                (key, status, dec.get("applied")))
+        print("POST %-18s %s applied=%s" %
+              ("/api/mp4 " + key, status, dec.get("applied", "?")))
+
+    before = dict(mp4)
+    for query in ("fps=0", "gop=0", "bitrate=1", "width=99999"):
+        status, _headers, body = request("/api/mp4?" + query, "POST", b"")
+        try:
+            dec = json.loads(body.decode())
+        except Exception:                          # noqa: BLE001
+            dec = {}
+        checks += 1
+        if status != 200 or any(dec.get(k) != before.get(k) for k in
+                ("width", "height", "fps", "gop", "bitrate")):
+            failures.append("/api/mp4?%s: expected ignored, got HTTP %s %r" %
+                (query, status, dec))
+        print("POST %-18s %s (ignored)" % ("/api/mp4 " + query, status))
+
+    status, _headers, body = request("/api/mp4?mode=bogus", "POST", b"")
+    try:
+        dec = json.loads(body.decode())
+    except Exception:                          # noqa: BLE001
+        dec = {}
+    checks += 1
+    if status != 200 or dec.get("applied") != "false" or \
+            dec.get("mode") != before.get("mode"):
+        failures.append("/api/mp4?mode=bogus: expected ignored, got HTTP %s %r" %
+            (status, dec))
+    print("POST %-18s %s %s" % ("/api/mp4 mode=bogus", status,
+        dec.get("applied", "?")))
+
+    if mp4.get("resolution_mode") == "live":
+        status, _headers, body = request("/api/mp4?width=4096&height=4096",
+            "POST", b"")
+        try:
+            dec = json.loads(body.decode())
+        except Exception:                          # noqa: BLE001
+            dec = {}
+        checks += 1
+        if status != 400 or dec.get("error") != "bad_size":
+            failures.append("/api/mp4 oversized: expected 400 bad_size, "
+                "got HTTP %s %r" % (status, dec))
+        print("POST %-18s %s %s" % ("/api/mp4 oversized", status,
+            dec.get("error", "?")))
+
+    status, _headers, body = request("/api/substream")
+    try:
+        sub = json.loads(body.decode())
+    except Exception:                              # noqa: BLE001
+        sub = {}
+    checks += 1
+    if status != 200 or "applied" not in sub:
+        failures.append("/api/substream live fields: HTTP %s %r" %
+            (status, sub))
+    if sub.get("enable"):
+        for key in ("bitrate", "gop", "fps"):
+            if key not in sub:
+                continue
+            status, _headers, body = request(
+                "/api/substream?%s=%s" % (key, sub[key]), "POST", b"")
+            try:
+                dec = json.loads(body.decode())
+            except Exception:                      # noqa: BLE001
+                dec = {}
+            checks += 1
+            if status != 200 or dec.get("applied") != "live":
+                failures.append("/api/substream?%s: HTTP %s applied=%r" %
+                    (key, status, dec.get("applied")))
+            print("POST %-18s %s applied=%s" %
+                  ("/api/substream " + key, status, dec.get("applied", "?")))
+    return checks
+
+
 def main():
     failures = []
     checks = 0
@@ -1031,6 +1132,7 @@ def main():
 
     checks = feature_checks(failures, checks)
     checks = focus_checks(failures, checks)
+    checks = venc_live_checks(failures, checks)
 
     print("\n%d checks, %d failures" % (checks, len(failures)))
     for failure in failures:

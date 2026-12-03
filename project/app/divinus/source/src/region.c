@@ -674,3 +674,8 @@ void region_stop() {
 void region_invalidate(void) {
     region_invalidated = 1;
 }
+
+void region_refresh(void) {
+    for (char id = 0; id < MAX_OSD; id++)
+        osds[id].updt = 1;
+}

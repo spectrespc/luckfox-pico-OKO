@@ -1,7 +1,11 @@
 #include "media.h"
 #include "gating.h"
 #include "record_clip.h"
+#include "region.h"
 #include "hal/boot_mark.h"
+#if defined(__ARM_PCS_VFP)
+#include "hal/plus/rk_hal.h"
+#endif
 
 #include <time.h>
 
@@ -1080,6 +1084,7 @@ static int eptzLiveValid, eptzLiveEnable, eptzLiveStream;
 static int eptzLiveX, eptzLiveY, eptzLiveW, eptzLiveH;
 static int rotateLiveValid, rotateLiveEnable, rotateLiveStream, rotateLiveAngle;
 static int mediaStarting;
+static int mediaRunning;
 
 /* Must be called with eptzStateMutex held: the channel was just built by the
  * bind hook, so the live state equals the stored configuration. */
@@ -1248,6 +1253,124 @@ int media_apply_venc_extras(void) {
 #endif
     }
 
+    return ret;
+}
+
+/* Fills the same rate-relevant fields that media_mp4_enable() /
+ * media_substream_enable() pass to rk_video_create().  Only codec, mode, GOP,
+ * FPS and bitrate matter for the live path. */
+static void media_venc_rc_config(hal_vidconfig *config, int role_main) {
+    memset(config, 0, sizeof(*config));
+    if (role_main) {
+        config->width = app_config.mp4_width;
+        config->height = app_config.mp4_height;
+        config->codec = app_config.mp4_codecH265 ?
+            HAL_VIDCODEC_H265 : HAL_VIDCODEC_H264;
+        config->mode = app_config.mp4_mode;
+        config->profile = app_config.mp4_profile;
+        config->gop = app_config.mp4_gop;
+        config->framerate = app_config.mp4_fps;
+        config->bitrate = app_config.mp4_bitrate;
+        config->maxBitrate = app_config.mp4_bitrate * 5 / 4;
+    } else {
+        config->width = app_config.substream_width;
+        config->height = app_config.substream_height;
+        config->codec = app_config.substream_codecH265 ?
+            HAL_VIDCODEC_H265 : HAL_VIDCODEC_H264;
+        config->mode = app_config.substream_mode;
+        config->profile = app_config.substream_profile;
+        config->gop = app_config.substream_gop;
+        config->framerate = app_config.substream_fps;
+        config->bitrate = app_config.substream_bitrate;
+        config->maxBitrate = app_config.substream_bitrate * 5 / 4;
+    }
+}
+
+int media_apply_venc_rc(void) {
+    static const int roles[] = { HAL_CHNROLE_MAIN, HAL_CHNROLE_SUB };
+    int applied = 0, failed = 0;
+
+    for (unsigned int i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+        hal_vidconfig config;
+        int index = channel_by_role(roles[i]);
+
+        if (index < 0) continue;
+        media_venc_rc_config(&config, roles[i] == HAL_CHNROLE_MAIN);
+
+        switch (plat) {
+#if defined(__ARM_PCS_VFP)
+            case HAL_PLATFORM_RK:
+                if (rk_video_apply_rc(index, &config))
+                    failed = 1;
+                else
+                    request_idr(index);
+                break;
+#endif
+            default: failed = 1; break;
+        }
+        applied++;
+    }
+
+    if (!applied) return MEDIA_APPLY_NO_TARGET;
+    return failed ? MEDIA_APPLY_FAILED : MEDIA_APPLY_OK;
+}
+
+int media_apply_resolution(int role, unsigned int width, unsigned int height) {
+    int index = channel_by_role(role);
+    int ret = MEDIA_APPLY_OK;
+
+    if (index < 0) return MEDIA_APPLY_NO_TARGET;
+    if (width < 16 || height < 16 || width > 8192 || height > 8192)
+        return MEDIA_APPLY_BAD_SIZE;
+#if defined(__ARM_PCS_VFP)
+    {
+        short groupW = 0, groupH = 0;
+        rk_video_group_size(&groupW, &groupH);
+        if (groupW > 0 && (width > (unsigned int)groupW ||
+            height > (unsigned int)groupH))
+            return MEDIA_APPLY_BAD_SIZE;
+    }
+#endif
+
+    switch (plat) {
+#if defined(__ARM_PCS_VFP)
+        case HAL_PLATFORM_RK:
+            if (rk_channel_resize((char)index, (short)width, (short)height))
+                return MEDIA_APPLY_FAILED;
+            {
+                hal_vidconfig config;
+
+                /* SetChnAttr replaces the rate block and the channel param;
+                 * put the current rate/fps back on the resized channel. */
+                media_venc_rc_config(&config, role == HAL_CHNROLE_MAIN);
+                if (rk_video_apply_rc((char)index, &config))
+                    ret = MEDIA_APPLY_FAILED;
+                /* SetChnAttr may reset the optional SVC/QP blocks; restore
+                 * the configured extras on the resized channels. */
+                (void)media_apply_venc_extras();
+            }
+            break;
+#endif
+        default: return MEDIA_APPLY_FAILED;
+    }
+
+    if (role == HAL_CHNROLE_MAIN) {
+        /* Box canvases are full-frame; the text OSD only needs its anchor and
+         * bitmap re-rendered. */
+        if (rk_region_nn_resize((int)width, (int)height))
+            ret = MEDIA_APPLY_FAILED;
+        if (rk_region_ivs_resize((int)width, (int)height))
+            ret = MEDIA_APPLY_FAILED;
+        region_refresh();
+        mp4_set_config((short)width, (short)height, app_config.mp4_fps,
+            app_config.audio_enable ? HAL_AUDCODEC_MP3 : HAL_AUDCODEC_UNSPEC,
+            app_config.audio_bitrate, 1, app_config.audio_srate);
+        if (record_clip_reset())
+            HAL_WARNING("media", "Event clip is busy; the pre-event ring may "
+                "cross the resolution change\n");
+    }
+
+    request_idr(index);
     return ret;
 }
 
@@ -1560,12 +1683,18 @@ int sdk_start(void) {
 #endif
         }
 
+    mediaRunning = 1;
     HAL_INFO("media", "SDK has started successfully!\n");
 
     return EXIT_SUCCESS;
 }
 
+int media_is_running(void) {
+    return mediaRunning && !mediaStarting;
+}
+
 int sdk_stop(void) {
+    mediaRunning = 0;
     pthread_join(vidPid, NULL);
 
     if (app_config.jpeg_enable)

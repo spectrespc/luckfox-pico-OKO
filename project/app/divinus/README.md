@@ -31,6 +31,9 @@
   в сборку пакета).
 - `tests/nn_geom_test.c` — хостовый тест геометрии NN-рамок и якоря OSD
   (`source/src/analytics/nn_geom.c`; не входит в сборку пакета).
+- `tests/venc_rate_test.c` — хостовый тест карты `hal_vidconfig → rk_venc_rate`
+  для live-смены GOP/bitrate/RC/FPS (`source/src/hal/plus/rk_venc_rate.c`;
+  не входит в сборку пакета).
 - `source/src/analytics/` — OKO-модуль NPU-аналитики (`yolo.c`,
   `yolo_postprocess.c`, `models.c`).
 - `source/` — вендорские исходники без `.git`; `build.sh` и `remote.sh` upstream не
@@ -159,6 +162,8 @@ canvas не совпал с выровненным растром, остаёт�
 | ePTZ (цифровой зум, кроп VPSS) | работает | `/api/eptz`, `[eptz]` |
 | Поворот 90/180/270 | работает через VENC | `/api/rotate`, `[rotate]` |
 | SmartP/SVC/motion deblur/QP | работает (SmartP — со следующего старта) | `/api/venc`, `[venc]` |
+| Живые GOP/bitrate/RC/FPS | работает: `GetChnAttr → SetChnAttr` + `SetChnParam` + IDR, без пересоздания канала | `/api/mp4`, `/api/substream`, `applied:live` |
+| Живое разрешение | opt-in: `[venc] resolution_mode: live` (по умолчанию `restart`) | `/api/mp4`, `/api/substream`, `applied:live-resize` |
 | Второй H.26x поток `/live/1` | работает | `/api/substream`, `[substream]` |
 | AIISP (ночная шумоподавка) | работает при наличии модели в oem | `/api/aiisp`, `[aiisp]` |
 | IVS (детекция движения/объектов) | работает (MD) | `/api/ivs`, `[ivs]` |
@@ -573,6 +578,11 @@ FAT32 microSD.
        project/app/divinus/source/src/analytics/nn_geom.c \
        project/app/divinus/tests/nn_geom_test.c -o /tmp/nn_geom_test &&
        /tmp/nn_geom_test
+   gcc -std=c99 -Wall -Wextra -O2 \
+       -Iproject/app/divinus/source/src/hal/plus \
+       project/app/divinus/source/src/hal/plus/rk_venc_rate.c \
+       project/app/divinus/tests/venc_rate_test.c -o /tmp/venc_rate_test &&
+       /tmp/venc_rate_test
    ```
 6. Другие правки upstream-файлов — только для сборки/запуска на плате, с явным диффом
    и комментарием в коммите.

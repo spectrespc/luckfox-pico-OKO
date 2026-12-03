@@ -2,6 +2,17 @@
 
 pthread_mutex_t mp4_mtx = PTHREAD_MUTEX_INITIALIZER;
 
+/* chk_err returns straight from the function; these paths hold mp4_mtx. */
+#define MP4_CHK_ERR()                                                          \
+    do {                                                                       \
+        if (err != BUF_OK) {                                                   \
+            printf("Error buf: %s     %s(...)    %s:%d\n",                    \
+                buf_error_to_str(err), __func__, __FILE__, __LINE__);          \
+            pthread_mutex_unlock(&mp4_mtx);                                    \
+            return err;                                                        \
+        }                                                                      \
+    } while (0)
+
 uint32_t default_sample_size = 40000;
 uint32_t last_fragment_duration, timescale;
 uint64_t last_vid_tstamp;
@@ -65,7 +76,10 @@ enum BufError create_header(char is_h265) {
 void mp4_set_config(short width, short height, char framerate, char acodec,
     unsigned short bitrate, char channels, unsigned int srate) {
     /* A new stream configuration (codec, size) invalidates the cached header
-     * and parameter sets; without this a codec switch keeps sending the old one */
+     * and parameter sets; without this a codec switch keeps sending the old one.
+     * The live resize updates it while the stream thread may still be writing
+     * SPS/PPS, so every setter shares mp4_mtx. */
+    pthread_mutex_lock(&mp4_mtx);
     buf_header.offset = 0;
     buf_sps_len = buf_pps_len = buf_vps_len = 0;
     last_vid_tstamp = 0;
@@ -77,34 +91,43 @@ void mp4_set_config(short width, short height, char framerate, char acodec,
     aud_bitrate = bitrate;
     aud_channels = channels;
     aud_samplerate = srate;
+    pthread_mutex_unlock(&mp4_mtx);
 }
 
 void mp4_set_sps(const char *nal_data, const uint32_t nal_len, char is_h265) {
+    pthread_mutex_lock(&mp4_mtx);
     buf_sps_len = MIN(nal_len, (uint32_t)sizeof(buf_sps));
     memcpy(buf_sps, nal_data, buf_sps_len);
     create_header(is_h265);
+    pthread_mutex_unlock(&mp4_mtx);
 }
 
 void mp4_set_pps(const char *nal_data, const uint32_t nal_len, char is_h265) {
+    pthread_mutex_lock(&mp4_mtx);
     buf_pps_len = MIN(nal_len, (uint32_t)sizeof(buf_pps));
     memcpy(buf_pps, nal_data, buf_pps_len);
     create_header(is_h265);
+    pthread_mutex_unlock(&mp4_mtx);
 }
 
 void mp4_set_vps(const char *nal_data, const uint32_t nal_len) {
+    pthread_mutex_lock(&mp4_mtx);
     buf_vps_len = MIN(nal_len, (uint32_t)sizeof(buf_vps));
     memcpy(buf_vps, nal_data, buf_vps_len);
     create_header(1);
+    pthread_mutex_unlock(&mp4_mtx);
 }
 
 void mp4_set_timestamp(uint64_t tstamp) {
     if (!tstamp) return;
 
+    pthread_mutex_lock(&mp4_mtx);
     if (last_vid_tstamp && tstamp > last_vid_tstamp && timescale) {
         uint32_t duration = ((tstamp - last_vid_tstamp) * timescale) / 1000000;
         if (duration) vid_duration = duration;
     }
     last_vid_tstamp = tstamp;
+    pthread_mutex_unlock(&mp4_mtx);
 }
 
 enum BufError mp4_set_slice(const char *nal_data, const uint32_t nal_len,
@@ -112,6 +135,7 @@ enum BufError mp4_set_slice(const char *nal_data, const uint32_t nal_len,
     uint64_t aud_ticks = 0;
     enum BufError err;
 
+    pthread_mutex_lock(&mp4_mtx);
     struct SampleInfo samples_info[2];
     memset(samples_info, 0, sizeof(samples_info));
     samples_info[0].size = nal_len + 4; // add size of sample
@@ -132,65 +156,80 @@ enum BufError mp4_set_slice(const char *nal_data, const uint32_t nal_len,
     err = write_moof(
         &buf_moof, 0, 0, 0, default_sample_size, samples_info,
         1, samples_info + 1, 1);
-    chk_err;
+    MP4_CHK_ERR();
 
     buf_mdat.offset = 0;
     err = write_mdat(&buf_mdat, nal_data, nal_len,
         buf_aud.buf, buf_aud.offset);
-    chk_err;
+    MP4_CHK_ERR();
 
     buf_aud.offset = 0;
-
+    pthread_mutex_unlock(&mp4_mtx);
     return BUF_OK;
 }
 
 enum BufError mp4_ingest_audio(const char *data, const uint32_t len) {
     enum BufError err;
-    err = put(&buf_aud, data, len);
-    chk_err;
 
+    pthread_mutex_lock(&mp4_mtx);
+    err = put(&buf_aud, data, len);
+    MP4_CHK_ERR();
+    pthread_mutex_unlock(&mp4_mtx);
     return BUF_OK;
 }
 
 enum BufError mp4_set_state(struct Mp4State *state) {
     enum BufError err;
+
+    pthread_mutex_lock(&mp4_mtx);
     if (pos_sequence_number > 0)
         err = put_u32_be_to_offset(
             &buf_moof, pos_sequence_number, state->sequence_number);
-    chk_err if (pos_base_data_offset > 0) err = put_u64_be_to_offset(
+    MP4_CHK_ERR();
+    if (pos_base_data_offset > 0) err = put_u64_be_to_offset(
         &buf_moof, pos_base_data_offset, state->base_data_offset);
-    chk_err if (pos_audio_media_decode_time > 0) err = put_u64_be_to_offset(
+    MP4_CHK_ERR();
+    if (pos_audio_media_decode_time > 0) err = put_u64_be_to_offset(
         &buf_moof, pos_audio_media_decode_time,
         state->base_media_decode_time);
-    chk_err if (pos_video_media_decode_time > 0) err = put_u64_be_to_offset(
+    MP4_CHK_ERR();
+    if (pos_video_media_decode_time > 0) err = put_u64_be_to_offset(
         &buf_moof, pos_video_media_decode_time,
         state->base_media_decode_time);
-    chk_err state->sequence_number++;
+    MP4_CHK_ERR();
+    state->sequence_number++;
     state->base_data_offset += buf_moof.offset + buf_mdat.offset;
     if (last_vid_tstamp)
         state->base_media_decode_time += vid_duration;
     else
         state->base_media_decode_time += last_fragment_duration;
+    pthread_mutex_unlock(&mp4_mtx);
     return BUF_OK;
 }
 
 enum BufError mp4_get_header(struct BitBuf *ptr) {
+    pthread_mutex_lock(&mp4_mtx);
     ptr->buf = buf_header.buf;
     ptr->size = buf_header.size;
     ptr->offset = buf_header.offset;
+    pthread_mutex_unlock(&mp4_mtx);
     return BUF_OK;
 }
 
 enum BufError mp4_get_mdat(struct BitBuf *ptr) {
+    pthread_mutex_lock(&mp4_mtx);
     ptr->buf = buf_mdat.buf;
     ptr->size = buf_mdat.size;
     ptr->offset = buf_mdat.offset;
+    pthread_mutex_unlock(&mp4_mtx);
     return BUF_OK;
 }
 
 enum BufError mp4_get_moof(struct BitBuf *ptr) {
+    pthread_mutex_lock(&mp4_mtx);
     ptr->buf = buf_moof.buf;
     ptr->size = buf_moof.size;
     ptr->offset = buf_moof.offset;
+    pthread_mutex_unlock(&mp4_mtx);
     return BUF_OK;
 }

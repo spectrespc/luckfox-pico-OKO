@@ -29,5 +29,10 @@ size_t record_clip_status_json(char *out, size_t size);
  * refuses to detach the card in that window. */
 int record_clip_busy(void);
 
+/* Drops the pre-event ring so the next clip starts at an IDR of the new
+ * sequence (called after a live resolution change).  Returns -1 while a clip
+ * is still being cut/delivered, 0 otherwise. */
+int record_clip_reset(void);
+
 /* Human-readable reason when the feature cannot run, or NULL when it can. */
 const char *record_clip_unavailable(void);

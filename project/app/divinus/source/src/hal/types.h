@@ -118,7 +118,9 @@ typedef struct {
     hal_vidcodec codec;
     hal_vidmode mode;
     hal_vidprofile profile;
-    unsigned char gop, framerate, minQual, maxQual;
+    /* GOP is a VENC attribute in [1,65536]; the API exposes 1..600. */
+    unsigned short gop;
+    unsigned char framerate, minQual, maxQual;
     unsigned short bitrate, maxBitrate;
     /* Optional encoder extensions (RV1106).  Zero keeps the previous
      * behaviour: NormalP GOP, no SVC, no motion deblur, driver QP window. */

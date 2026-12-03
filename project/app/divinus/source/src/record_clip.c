@@ -936,6 +936,39 @@ void record_clip_stop(void)
     pthread_mutex_unlock(&ringMtx);
 }
 
+/* A picture size change starts a new SPS; a clip must begin at an IDR of the
+ * new sequence, not in the middle of the old ring.  Refuse while a job is
+ * still cutting/delivering so its sequence numbers stay valid. */
+int record_clip_reset(void)
+{
+    int i;
+
+    if (!clipRunning) return 0;
+
+    pthread_mutex_lock(&jobMtx);
+    for (i = 0; i < CLIP_JOBS; i++) {
+        if (jobs[i].state == JOB_RECORDING ||
+            jobs[i].state == JOB_DELIVERING) {
+            pthread_mutex_unlock(&jobMtx);
+            return -1;
+        }
+    }
+    pthread_mutex_lock(&ringMtx);
+    for (i = 0; i < ringCount; i++) {
+        clip_entry *e = &ringEntries[(ringHead + i) % CLIP_ENTRIES];
+
+        free(e->data);
+        e->data = NULL;
+    }
+    ringHead = ringCount = 0;
+    ringBytes = 0;
+    ringSeq = 1;
+    ringHoldSeq = 0;
+    pthread_mutex_unlock(&ringMtx);
+    pthread_mutex_unlock(&jobMtx);
+    return 0;
+}
+
 int record_clip_busy(void)
 {
     int busy = 0;

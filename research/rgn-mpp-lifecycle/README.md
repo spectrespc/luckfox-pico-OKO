@@ -42,13 +42,22 @@ VENC-канале и **пересоздавать** регион на лету, 
   в примерах его нет. Наш `rk_region_box_begin()` вызывает его на каждый
   кадр для проверки, что регион ещё привязан к каналу, — это наша добавка,
   а не вендорный паттерн.
+- **live-resize региона через SetAttr.** `rkipc_osd_draw_nn_change()`
+  (`project/app/rkipc/rkipc/src/rv1106_ipc/video/video.c:2102-2151`) при
+  смене разрешения делает `DetachFromChn` → `GetAttr` → правку
+  `stOverlay.stSize` → `SetAttr` → `AttachToChn`, без Destroy/Create.
+  Условие вендора: регион заранее создан на максимальный размер
+  (`rkipc_osd_draw_nn_init`, 2006-2046), а SetAttr только уменьшает
+  канву. Это единственный известный вендорский пример изменения региона
+  под живым энкодером.
 
 **Не переносимо / не подтверждено вендором:**
 
 - **destroy/recreate региона при живом энкодере.** Ни `rkipc`, ни пример MPI
   так не делают: пример создаёт регионы один раз и в конце уничтожает,
-  `rkipc` держит регион до остановки потока. Наш живой тумблер
-  (`ivs.boxes` 0→1) как раз пересоздаёт регион под работающим VENC.
+  `rkipc` держит регион до остановки потока и при смене размера
+  переиспользует его через SetAttr. Наш живой тумблер (`ivs.boxes` 0→1)
+  как раз пересоздаёт регион под работающим VENC.
 - **рамки IVS.** Вендорский `rkipc` IVS-рамки не рисует вообще: поток
   `rkipc_ivs_get_results` только журналирует результаты, регион 13 и слой 5 —
   наше изобретение. Поэтому «вендорский баг» для IVS-рамок не доказан: у
@@ -62,10 +71,18 @@ VENC-канале и **пересоздавать** регион на лету, 
   перенос вендорского кода.
 
 **Отсюда стратегия OKO:** регион создаётся один раз за процесс, живой
-destroy/recreate не используется; переключение `ivs.boxes` применяется
-рестартом приложения (create-once), отрисовка — по вендорскому циклу.
-Живой тумблер возможен только если измерения на стенде докажут, что
+destroy/recreate по умолчанию не используется; переключение `ivs.boxes`
+применяется рестартом приложения (create-once), отрисовка — по вендорскому
+циклу. Живой тумблер возможен только если измерения на стенде докажут, что
 destroy/recreate безопасен; до этого он не предлагается.
+
+Уточнение 2026-12-03: вендорский live-resize через
+detach → GetAttr → SetAttr → attach существует и переносится в `divinus`
+как opt-in (`venc.resolution_mode=live`, см.
+`research/venc-live-reconfig/README.md`). Для этого канву региона нужно
+резервировать на максимальный размер, как это делает
+`rkipc_osd_draw_nn_init()`; destroy/create остаётся fallback при отказе
+SetAttr.
 
 ## Проверенные факты
 
@@ -90,6 +107,12 @@ destroy/recreate безопасен; до этого он не предлага�
 - `project/app/rkipc/rkipc/src/rv1106_ipc/video/video.c:1889-1999` —
   поток NN-рамок `rkipc`: `GetCanvasInfo` → `memset` → `draw_rect_2bpp` →
   `UpdateCanvas` без пересоздания региона.
+- `project/app/rkipc/rkipc/src/rv1106_ipc/video/video.c:2006-2046` —
+  `rkipc_osd_draw_nn_init`: регион создаётся на `max_width/max_height`,
+  затем `SetAttr` уменьшает его до фактического разрешения.
+- `project/app/rkipc/rkipc/src/rv1106_ipc/video/video.c:2102-2151` —
+  `rkipc_osd_draw_nn_change`: `DetachFromChn` → `GetAttr` → правка
+  `stOverlay.stSize` → `SetAttr` → `AttachToChn`; Destroy/Create нет.
 - `project/app/rkipc/rkipc/src/rv1106_ipc/video/video.c:609-641` —
   IVS-результаты только журналируются, регион для них не создаётся.
 - `media/rockit/rockit/mpi/sdk/include/rk_comm_rgn.h:182` — `MB_BLK

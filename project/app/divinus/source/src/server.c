@@ -29,6 +29,9 @@
 #include "record_clip.h"
 #include "sleep_policy.h"
 
+/* Set in main.c at process start; changes across the execvp restart. */
+extern unsigned long long app_start_ms;
+
 #define HTTP_MAX_CLIENTS 50
 #define HTTP_MIN_BUF_SIZE 4096
 #define HTTP_MAX_BUF_SIZE (10 * 1024 * 1024)
@@ -237,6 +240,35 @@ static bool valid_metric(const char *value) {
     for (i = 0; i < length; i++)
         if (value[i] < '0' || value[i] > '9') return false;
     return atoi(value) >= 1;
+}
+
+/* Process start time in clock ticks since boot (/proc/self/stat field 22).
+ * A graceful SIGHUP uses execvp() and keeps the pid, so the bench needs this
+ * value (not just the pid) to prove that the application was not restarted. */
+static unsigned long long process_start_ticks(void) {
+    FILE *file = fopen("/proc/self/stat", "r");
+    char line[512];
+    char *cursor;
+    unsigned long long ticks = 0;
+    int field;
+
+    if (!file) return 0;
+    if (!fgets(line, sizeof(line), file)) {
+        fclose(file);
+        return 0;
+    }
+    fclose(file);
+
+    cursor = strrchr(line, ')');
+    if (!cursor || !cursor[1]) return 0;
+    cursor += 2;   /* the state field, /proc/self/stat field 3 */
+    for (field = 3; field < 22; field++) {
+        cursor = strchr(cursor, ' ');
+        if (!cursor) return 0;
+        cursor++;
+    }
+    ticks = strtoull(cursor, NULL, 10);
+    return ticks;
 }
 
 /* OKO: helpers shared by the operational endpoints (WebUI rework). */
@@ -2270,8 +2302,22 @@ void respond_request(http_request_t *req) {
     }
 
     if (EQUALS(req->uri, "/api/mp4")) {
+        int rcChanged = 0, structChanged = 0, sizeChanged = 0, enableReq = -1;
+        int restart = 0, live = 0, liveResize = 0, badSize = 0;
+        char applyNote[192] = "";
+        /* Snapshot for the "busy" refusal: a live request that cannot be
+         * applied must not leave the in-memory config ahead of the channel. */
+        unsigned int oldWidth = app_config.mp4_width;
+        unsigned int oldHeight = app_config.mp4_height;
+        unsigned int oldFps = app_config.mp4_fps;
+        unsigned int oldGop = app_config.mp4_gop;
+        unsigned int oldBitrate = app_config.mp4_bitrate;
+        unsigned int oldMode = app_config.mp4_mode;
+        unsigned int oldProfile = app_config.mp4_profile;
+        bool oldH265 = app_config.mp4_codecH265;
+        bool oldEnable = app_config.mp4_enable;
+
         if (req->query) {
-            char *remain;
             while (req->query) {
                 char *value = split(&req->query, "&");
                 if (!value || !*value) continue;
@@ -2279,32 +2325,53 @@ void respond_request(http_request_t *req) {
                 if (!key || !*key || !value || !*value) continue;
                 unescape_uri(value);
                 if (EQUALS(key, "enable")) {
-                    if (EQUALS_CASE(value, "true") || EQUALS(value, "1"))
-                        app_config.mp4_enable = 1;
-                    else if (EQUALS_CASE(value, "false") || EQUALS(value, "0"))
-                        app_config.mp4_enable = 0;
+                    if (EQUALS_CASE(value, "true") || EQUALS(value, "1")) {
+                        enableReq = 1;
+                        app_config.mp4_enable = true;
+                    } else if (EQUALS_CASE(value, "false") || EQUALS(value, "0")) {
+                        enableReq = 0;
+                        app_config.mp4_enable = false;
+                    }
                 } else if (EQUALS(key, "width")) {
-                    short result = strtol(value, &remain, 10);
-                    if (remain != value)
-                        app_config.mp4_width = result;
+                    long v;
+                    if (parse_ranged(value, 160, 4096, &v)) {
+                        if (app_config.mp4_width != (unsigned int)v) sizeChanged = 1;
+                        app_config.mp4_width = (unsigned int)v;
+                    }
                 } else if (EQUALS(key, "height")) {
-                    short result = strtol(value, &remain, 10);
-                    if (remain != value)
-                        app_config.mp4_height = result;
+                    long v;
+                    if (parse_ranged(value, 120, 4096, &v)) {
+                        if (app_config.mp4_height != (unsigned int)v) sizeChanged = 1;
+                        app_config.mp4_height = (unsigned int)v;
+                    }
                 } else if (EQUALS(key, "fps")) {
-                    short result = strtol(value, &remain, 10);
-                    if (remain != value)
-                        app_config.mp4_fps = result;
+                    long v;
+                    if (parse_ranged(value, 1, 60, &v)) {
+                        app_config.mp4_fps = (unsigned int)v;
+                        rcChanged = 1;
+                    }
+                } else if (EQUALS(key, "gop")) {
+                    long v;
+                    if (parse_ranged(value, 1, 600, &v)) {
+                        app_config.mp4_gop = (unsigned int)v;
+                        rcChanged = 1;
+                    }
                 } else if (EQUALS(key, "bitrate")) {
-                    short result = strtol(value, &remain, 10);
-                    if (remain != value)
-                        app_config.mp4_bitrate = result;
+                    long v;
+                    if (parse_ranged(value, 32, 65535, &v)) {
+                        app_config.mp4_bitrate = (unsigned int)v;
+                        rcChanged = 1;
+                    }
                 } else if (EQUALS(key, "h265")) {
-                    if (EQUALS_CASE(value, "true") || EQUALS(value, "1"))
+                    if (EQUALS_CASE(value, "true") || EQUALS(value, "1")) {
+                        if (!app_config.mp4_codecH265) structChanged = 1;
                         app_config.mp4_codecH265 = 1;
-                    else if (EQUALS_CASE(value, "false") || EQUALS(value, "0"))
+                    } else if (EQUALS_CASE(value, "false") || EQUALS(value, "0")) {
+                        if (app_config.mp4_codecH265) structChanged = 1;
                         app_config.mp4_codecH265 = 0;
+                    }
                 } else if (EQUALS(key, "mode")) {
+                    bool valid = true;
                     if (EQUALS_CASE(value, "CBR"))
                         app_config.mp4_mode = HAL_VIDMODE_CBR;
                     else if (EQUALS_CASE(value, "VBR"))
@@ -2315,6 +2382,9 @@ void respond_request(http_request_t *req) {
                         app_config.mp4_mode = HAL_VIDMODE_ABR;
                     else if (EQUALS_CASE(value, "AVBR"))
                         app_config.mp4_mode = HAL_VIDMODE_AVBR;
+                    else
+                        valid = false;
+                    if (valid) rcChanged = 1;
                 } else if (EQUALS(key, "profile")) {
                     if (EQUALS_CASE(value, "BP") || EQUALS_CASE(value, "BASELINE"))
                         app_config.mp4_profile = HAL_VIDPROFILE_BASELINE;
@@ -2322,16 +2392,135 @@ void respond_request(http_request_t *req) {
                         app_config.mp4_profile = HAL_VIDPROFILE_MAIN;
                     else if (EQUALS_CASE(value, "HP") || EQUALS_CASE(value, "HIGH"))
                         app_config.mp4_profile = HAL_VIDPROFILE_HIGH;
+                    structChanged = 1;
                 }
             }
 
-            media_mp4_disable();
-            if (app_config.mp4_enable) media_mp4_enable();
+            {
+                int mainIndex = channel_by_role(HAL_CHNROLE_MAIN);
+
+                if (enableReq == 0) {
+                    /* A partial VENC destroy leaves librockit without a valid
+                     * region mapping (KI-083).  Follow the vendor restart:
+                     * save the flag and let the SIGHUP media re-init rebuild
+                     * the whole main pipe. */
+                    if (media_is_running()) restart = 1;
+                } else if (structChanged) {
+                    if (!media_is_running()) {
+                        app_config.mp4_codecH265 = oldH265;
+                        app_config.mp4_profile = oldProfile;
+                        app_config.mp4_enable = oldEnable;
+                        snprintf(applyNote, sizeof(applyNote),
+                            "media is restarting; not applied");
+                    } else {
+                        restart = 1;
+                    }
+                } else if (sizeChanged) {
+                    if (!media_is_running()) {
+                        app_config.mp4_width = oldWidth;
+                        app_config.mp4_height = oldHeight;
+                        app_config.mp4_enable = oldEnable;
+                        snprintf(applyNote, sizeof(applyNote),
+                            "media is restarting; not applied");
+                    } else if (app_config.mp4_enable && mainIndex < 0) {
+                        restart = 1;
+                    } else if (app_config.mp4_enable) {
+                        if (!app_config.venc_resolution_live) {
+                            restart = 1;
+                        } else if (focus_af_running() || focus_home_running() ||
+                            flash_busy()) {
+                            app_config.mp4_width = oldWidth;
+                            app_config.mp4_height = oldHeight;
+                            snprintf(applyNote, sizeof(applyNote),
+                                "a focus or flash job is running; not applied");
+                        } else {
+                            int rc = media_apply_resolution(HAL_CHNROLE_MAIN,
+                                app_config.mp4_width, app_config.mp4_height);
+                            if (rc == MEDIA_APPLY_OK) {
+                                live = 1;
+                                liveResize = 1;
+                                app_config_save_debounced();
+                                snprintf(applyNote, sizeof(applyNote),
+                                    "resolution applied live (IDR sent)");
+                            } else if (rc == MEDIA_APPLY_BAD_SIZE) {
+                                app_config.mp4_width = oldWidth;
+                                app_config.mp4_height = oldHeight;
+                                badSize = 1;
+                            } else {
+                                restart = 1;
+                                snprintf(applyNote, sizeof(applyNote),
+                                    "live resize was rejected; restarting");
+                            }
+                        }
+                    }
+                } else if (rcChanged) {
+                    if (!media_is_running()) {
+                        app_config.mp4_fps = oldFps;
+                        app_config.mp4_gop = oldGop;
+                        app_config.mp4_bitrate = oldBitrate;
+                        app_config.mp4_mode = oldMode;
+                        app_config.mp4_enable = oldEnable;
+                        snprintf(applyNote, sizeof(applyNote),
+                            "media is restarting; not applied");
+                    } else if (app_config.mp4_enable && mainIndex < 0) {
+                        /* The stream is off; a restart creates it in order. */
+                        restart = 1;
+                    } else if (app_config.mp4_enable) {
+                        gating_result gate = gating_check("venc");
+
+                        if (focus_af_running() || focus_home_running() ||
+                            flash_busy()) {
+                            /* A restart is blocked too; keep the channel and
+                             * the saved config consistent. */
+                            app_config.mp4_width = oldWidth;
+                            app_config.mp4_height = oldHeight;
+                            app_config.mp4_fps = oldFps;
+                            app_config.mp4_gop = oldGop;
+                            app_config.mp4_bitrate = oldBitrate;
+                            app_config.mp4_mode = oldMode;
+                            app_config.mp4_profile = oldProfile;
+                            app_config.mp4_codecH265 = oldH265;
+                            snprintf(applyNote, sizeof(applyNote),
+                                "a focus or flash job is running; not applied");
+                        } else if (!gate.ok) {
+                            restart = 1;
+                            snprintf(applyNote, sizeof(applyNote),
+                                "live update is unavailable here; restarting");
+                        } else if (media_apply_venc_rc() == MEDIA_APPLY_OK) {
+                            live = 1;
+                            snprintf(applyNote, sizeof(applyNote),
+                                "encoder parameters applied live (IDR sent)");
+                        } else {
+                            restart = 1;
+                            snprintf(applyNote, sizeof(applyNote),
+                                "live update was rejected; restarting");
+                        }
+                    }
+                } else if (enableReq == 1 && mainIndex < 0) {
+                    if (!media_is_running()) {
+                        app_config.mp4_enable = oldEnable;
+                        snprintf(applyNote, sizeof(applyNote),
+                            "media is restarting; not applied");
+                    } else {
+                        restart = 1;
+                    }
+                }
+            }
+        }
+
+        if (badSize) {
+            char body[192];
+            snprintf(body, sizeof(body),
+                "{\"error\":\"bad_size\",\"reason\":\"width/height exceed the "
+                "VPSS group\"}");
+            reply_status_json(req->clntFd, 400, body);
+            return;
         }
 
         char h265[6] = "false";
         char mode[5] = "\0";
         char profile[3] = "\0";
+        char note[224] = "";
         if (app_config.mp4_codecH265)
             strcpy(h265, "true");
         switch (app_config.mp4_mode) {
@@ -2346,16 +2535,26 @@ void respond_request(http_request_t *req) {
             case HAL_VIDPROFILE_MAIN: strcpy(profile, "MP"); break;
             case HAL_VIDPROFILE_HIGH: strcpy(profile, "HP"); break;
         }
+        if (applyNote[0])
+            snprintf(note, sizeof(note), ",\"note\":\"%s\"", applyNote);
         respLen = sprintf(response,
             "HTTP/1.1 200 OK\r\n"
             "Content-Type: application/json;charset=UTF-8\r\n"
             "Connection: close\r\n"
             "\r\n"
             "{\"enable\":%s,\"width\":%d,\"height\":%d,\"fps\":%d,\"gop\":%d,"
-            "\"h265\":%s,\"mode\":\"%s\",\"profile\":\"%s\",\"bitrate\":%d}",
+            "\"h265\":%s,\"mode\":\"%s\",\"profile\":\"%s\",\"bitrate\":%d,"
+            "\"resolution_mode\":\"%s\",\"applied\":\"%s\"%s}",
             app_config.mp4_enable ? "true" : "false", app_config.mp4_width, app_config.mp4_height,
-            app_config.mp4_fps, app_config.mp4_gop, h265, mode, profile, app_config.mp4_bitrate);
+            app_config.mp4_fps, app_config.mp4_gop, h265, mode, profile, app_config.mp4_bitrate,
+            app_config.venc_resolution_live ? "live" : "restart",
+            liveResize ? "live-resize" : live ? "live" :
+            (restart ? "restart" : "false"), note);
         send_and_close(req->clntFd, response, respLen);
+        if (restart) {
+            app_config_save();
+            kill(getpid(), SIGHUP);
+        }
         return;
     }
 
@@ -3060,8 +3259,21 @@ void respond_request(http_request_t *req) {
     }
 
     if (EQUALS(req->uri, "/api/substream")) {
-        int pathChanged = 0, paramsChanged = 0, restart = 0;
+        int pathChanged = 0, rcChanged = 0, structChanged = 0;
+        int sizeChanged = 0, restart = 0, live = 0, liveResize = 0, badSize = 0;
+        char liveNote[192] = "";
         char oldPath[sizeof(app_config.substream_path)];
+        /* Snapshot for the "busy" refusal: do not save a config the running
+         * channel cannot accept right now. */
+        unsigned int oldMode = app_config.substream_mode;
+        unsigned int oldWidth = app_config.substream_width;
+        unsigned int oldHeight = app_config.substream_height;
+        unsigned int oldFps = app_config.substream_fps;
+        unsigned int oldGop = app_config.substream_gop;
+        unsigned int oldBitrate = app_config.substream_bitrate;
+        unsigned int oldProfile = app_config.substream_profile;
+        bool oldH265 = app_config.substream_codecH265;
+
         strncpy(oldPath, app_config.substream_path, sizeof(oldPath) - 1);
         oldPath[sizeof(oldPath) - 1] = 0;
 
@@ -3082,28 +3294,32 @@ void respond_request(http_request_t *req) {
                         app_config.substream_path[sizeof(app_config.substream_path) - 1] = 0;
                     }
                 } else if (EQUALS(key, "codec")) {
-                    app_config.substream_codecH265 = !(EQUALS(value, "H.264") ||
+                    bool h265 = !(EQUALS(value, "H.264") ||
                         EQUALS(value, "h264") || EQUALS(value, "AVC"));
-                    paramsChanged = 1;
+                    if (app_config.substream_codecH265 != h265) structChanged = 1;
+                    app_config.substream_codecH265 = h265;
                 } else if (EQUALS(key, "mode")) {
+                    bool valid = true;
                     if (EQUALS_CASE(value, "CBR")) app_config.substream_mode = HAL_VIDMODE_CBR;
                     else if (EQUALS_CASE(value, "VBR")) app_config.substream_mode = HAL_VIDMODE_VBR;
                     else if (EQUALS_CASE(value, "QP")) app_config.substream_mode = HAL_VIDMODE_QP;
                     else if (EQUALS_CASE(value, "AVBR")) app_config.substream_mode = HAL_VIDMODE_AVBR;
-                    paramsChanged = 1;
+                    else
+                        valid = false;
+                    if (valid) rcChanged = 1;
                 } else if (EQUALS(key, "width")) {
-                    long v; if (parse_ranged(value, 160, 4096, &v)) { app_config.substream_width = (unsigned int)v; paramsChanged = 1; }
+                    long v; if (parse_ranged(value, 160, 4096, &v)) { app_config.substream_width = (unsigned int)v; sizeChanged = 1; }
                 } else if (EQUALS(key, "height")) {
-                    long v; if (parse_ranged(value, 120, 4096, &v)) { app_config.substream_height = (unsigned int)v; paramsChanged = 1; }
+                    long v; if (parse_ranged(value, 120, 4096, &v)) { app_config.substream_height = (unsigned int)v; sizeChanged = 1; }
                 } else if (EQUALS(key, "fps")) {
                     long v;
-                    if (parse_ranged(value, 1, 60, &v)) { app_config.substream_fps = (unsigned int)v; paramsChanged = 1; }
+                    if (parse_ranged(value, 1, 60, &v)) { app_config.substream_fps = (unsigned int)v; rcChanged = 1; }
                 } else if (EQUALS(key, "gop")) {
-                    long v; if (parse_ranged(value, 1, 600, &v)) { app_config.substream_gop = (unsigned int)v; paramsChanged = 1; }
+                    long v; if (parse_ranged(value, 1, 600, &v)) { app_config.substream_gop = (unsigned int)v; rcChanged = 1; }
                 } else if (EQUALS(key, "bitrate")) {
-                    long v; if (parse_ranged(value, 32, 65535, &v)) { app_config.substream_bitrate = (unsigned int)v; paramsChanged = 1; }
+                    long v; if (parse_ranged(value, 32, 65535, &v)) { app_config.substream_bitrate = (unsigned int)v; rcChanged = 1; }
                 } else if (EQUALS(key, "profile")) {
-                    long v; if (parse_ranged(value, 0, 2, &v)) { app_config.substream_profile = (unsigned int)v; paramsChanged = 1; }
+                    long v; if (parse_ranged(value, 0, 2, &v)) { app_config.substream_profile = (unsigned int)v; structChanged = 1; }
                 }
             }
 
@@ -3130,15 +3346,70 @@ void respond_request(http_request_t *req) {
                     if (id < 0) app_config.substream_enable = false;
                 }
                 if (app_config.substream_enable) {
-                    if (existing < 0 && paramsChanged) {
+                    if (existing < 0 && (rcChanged || structChanged || sizeChanged)) {
                         /* The channel does not exist yet; create it at boot so
                          * the main/sub/JPEG order stays RGN-safe. */
                         restart = 1;
-                    } else if (existing >= 0 && paramsChanged) {
-                        /* Encoder parameters are channel attributes; rebuilding
-                         * them live invalidates the RGN overlays, so apply the
-                         * saved config with a graceful restart. */
+                    } else if (existing >= 0 && structChanged) {
+                        /* Codec/profile change the channel attribute; keep the
+                         * restart path for those. */
                         restart = 1;
+                    } else if (existing >= 0 && sizeChanged) {
+                        if (!media_is_running()) {
+                            app_config.substream_width = oldWidth;
+                            app_config.substream_height = oldHeight;
+                            snprintf(liveNote, sizeof(liveNote),
+                                "media is restarting; not applied");
+                        } else if (!app_config.venc_resolution_live) {
+                            restart = 1;
+                        } else if (focus_af_running() || focus_home_running() ||
+                            flash_busy()) {
+                            app_config.substream_width = oldWidth;
+                            app_config.substream_height = oldHeight;
+                            snprintf(liveNote, sizeof(liveNote),
+                                "a focus or flash job is running; not applied");
+                        } else {
+                            int rc = media_apply_resolution(HAL_CHNROLE_SUB,
+                                app_config.substream_width,
+                                app_config.substream_height);
+                            if (rc == MEDIA_APPLY_OK) {
+                                live = 1;
+                                liveResize = 1;
+                                app_config_save_debounced();
+                                snprintf(liveNote, sizeof(liveNote),
+                                    "resolution applied live (IDR sent)");
+                            } else if (rc == MEDIA_APPLY_BAD_SIZE) {
+                                app_config.substream_width = oldWidth;
+                                app_config.substream_height = oldHeight;
+                                badSize = 1;
+                            } else {
+                                restart = 1;
+                            }
+                        }
+                    } else if (existing >= 0 && rcChanged) {
+                        gating_result gate = gating_check("venc");
+
+                        if (!media_is_running() || focus_af_running() ||
+                            focus_home_running() || flash_busy()) {
+                            app_config.substream_mode = oldMode;
+                            app_config.substream_width = oldWidth;
+                            app_config.substream_height = oldHeight;
+                            app_config.substream_fps = oldFps;
+                            app_config.substream_gop = oldGop;
+                            app_config.substream_bitrate = oldBitrate;
+                            app_config.substream_profile = oldProfile;
+                            app_config.substream_codecH265 = oldH265;
+                            snprintf(liveNote, sizeof(liveNote),
+                                "a focus or flash job is running; not applied");
+                        } else if (!gate.ok) {
+                            restart = 1;
+                        } else if (media_apply_venc_rc() == MEDIA_APPLY_OK) {
+                            live = 1;
+                            snprintf(liveNote, sizeof(liveNote),
+                                "encoder parameters applied live (IDR sent)");
+                        } else {
+                            restart = 1;
+                        }
                     } else if (existing < 0) {
                         /* Creating a second VENC channel after the JPEG channel
                          * broke the main OSD on RV1106 (SetBitmap 0xfffffffe).
@@ -3153,24 +3424,39 @@ void respond_request(http_request_t *req) {
             }
         }
 
-        respLen = sprintf(response,
-            "HTTP/1.1 200 OK\r\n"
-            "Content-Type: application/json;charset=UTF-8\r\n"
-            "Connection: close\r\n"
-            "\r\n"
-            "{\"enable\":%s,\"path\":\"%s\",\"codec\":\"%s\",\"mode\":%d,"
-            "\"width\":%d,\"height\":%d,\"fps\":%d,\"gop\":%d,\"bitrate\":%d,"
-            "\"profile\":%d,\"note\":\"%s\"}",
-            app_config.substream_enable ? "true" : "false",
-            app_config.substream_path,
-            app_config.substream_codecH265 ? "H.265" : "H.264",
-            app_config.substream_mode, app_config.substream_width,
-            app_config.substream_height, app_config.substream_fps,
-            app_config.substream_gop, app_config.substream_bitrate,
-            app_config.substream_profile,
-            restart ? "settings saved; restarting the application" :
-            (pathChanged ? "path applies to new connections" :
-                "sub stream updated"));
+        {
+            const char *note = "sub stream updated";
+
+            if (badSize) {
+                char body[192];
+                snprintf(body, sizeof(body),
+                    "{\"error\":\"bad_size\",\"reason\":\"width/height exceed "
+                    "the VPSS group\"}");
+                reply_status_json(req->clntFd, 400, body);
+                return;
+            }
+            if (live) note = liveNote;
+            else if (liveNote[0]) note = liveNote;
+            else if (restart) note = "settings saved; restarting the application";
+            else if (pathChanged) note = "path applies to new connections";
+            respLen = sprintf(response,
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: application/json;charset=UTF-8\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+                "{\"enable\":%s,\"path\":\"%s\",\"codec\":\"%s\",\"mode\":%d,"
+                "\"width\":%d,\"height\":%d,\"fps\":%d,\"gop\":%d,\"bitrate\":%d,"
+                "\"profile\":%d,\"applied\":\"%s\",\"note\":\"%s\"}",
+                app_config.substream_enable ? "true" : "false",
+                app_config.substream_path,
+                app_config.substream_codecH265 ? "H.265" : "H.264",
+                app_config.substream_mode, app_config.substream_width,
+                app_config.substream_height, app_config.substream_fps,
+                app_config.substream_gop, app_config.substream_bitrate,
+                app_config.substream_profile,
+                liveResize ? "live-resize" : live ? "live" :
+                (restart ? "restart" : "false"), note);
+        }
         send_and_close(req->clntFd, response, respLen);
         if (restart) {
             app_config_save();
@@ -6740,6 +7026,7 @@ if (EQUALS(req->uri, "/api/storage")) {
         sprintf(memory, "%d/%dMB", total - free, total);
         local_ipv4(ipaddr, sizeof(ipaddr));
         sdSpace = gating_sd_space(&sdTotal, &sdFree);
+        unsigned long long startTicks = process_start_ticks();
         if (si.uptime > 86400)
             sprintf(uptime, "%ld days, %ld:%02ld:%02ld", si.uptime / 86400, (si.uptime % 86400) / 3600, (si.uptime % 3600) / 60, si.uptime % 60);
         else if (si.uptime > 3600)
@@ -6753,13 +7040,15 @@ if (EQUALS(req->uri, "/api/storage")) {
             "Content-Type: application/json;charset=UTF-8\r\n"
             "Connection: close\r\n"
             "\r\n"
-            "{\"chip\":\"%s\",\"loadavg\":[%.2f,%.2f,%.2f],\"memory\":\"%s\","
+            "{\"chip\":\"%s\",\"pid\":%d,\"start_ticks\":%llu,"
+            "\"app_start_ms\":%llu,\"loadavg\":[%.2f,%.2f,%.2f],\"memory\":\"%s\","
             "\"sensor\":\"%s\",\"temp\":\"%.1f\u00B0C\",\"uptime\":\"%s\","
             "\"ip\":\"%s\",\"sd_free_mb\":%llu,\"sd_total_mb\":%llu,"
             "\"features\":{\"eptz\":%s,\"rotate\":%s,\"substream\":%s,"
             "\"aiisp\":%s,\"ivs\":%s,\"hdr\":%s,\"sd\":%s,"
             "\"yolo\":%s,\"clip\":%s,\"vpn\":%s},%s}",
-            chip, si.loads[0] / 65536.0, si.loads[1] / 65536.0, si.loads[2] / 65536.0,
+            chip, (int)getpid(), startTicks, app_start_ms,
+            si.loads[0] / 65536.0, si.loads[1] / 65536.0, si.loads[2] / 65536.0,
             memory, sensor, hal_temperature_read(), uptime,
             ipaddr,
             sdSpace ? sdFree / (1024 * 1024) : 0,

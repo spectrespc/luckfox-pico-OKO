@@ -50,6 +50,7 @@ U-Boot — Maskrom, USB-порт занят хабом (TESTBENCH §7).
 | `aov_resume_matrix.py` | матрица resume по циклам (KI-072): `--mode exec\|live\|stopstart\|aiq --cycles N --interval S [--aov]`; на каждый resume — путь `last_suspend_time`, время до `/api/status` 200 и JPEG > 1000 Б, потоки/fd/RSS/dma-buf, `pidof`, слушатель :80, счётчики `mipi-csi2-hw ERR`/`mpp ctx is no found`/NAND `sfc`+`ubi`; конфиг `[sleep]` задаёт сам и восстанавливает в `finally`; `--stop-on-sfc` (по умолчанию остановка на первой новой ошибке NAND, `-1` отключает), `--stop-on-mipi`; артефакты — `output/bench/aov-test/fast-resume-20261125/<mode>/` |
 | `tb_wake_cycle.py` | soak TB/BIPC-схемы «PMU-timer suspend → wake → рестарт камеры»: `--cycles N --interval-s S [--soak] [--no-restart] [--upload-only]`; раз в цикл пишет `0xff300048 = S*32768`, `echo mem`, после wake перезапускает `setsid rkipc` (deep-resume ломает CSI2-линк до переоткрытия пайплайна) и пишет в `/tmp/tb_cycle.log` строку `CYCLE n=… u0=… u1=… mipi=… vi_to=… sfc=… ubi=… rkipc=…`; хост печатает sleep/restart/ошибки и останавливается на первой `sfc`/`ubi` ошибке (кроме `--soak`); на время прогона ставит `/tmp/oko-sleep.disable` |
 | `nfs_env.py` | переключение штатной загрузки через env U-Boot: `status` (текущий `sys_bootargs` и режим `nand`/`nfs`), `on` (NFS-root, проверка `/`, `/oem`, `/userdata`), `off` (возврат на `ubi0:rootfs`); `--no-reboot` пишет переменную без перезагрузки |
+| `live_video_check.py` | живая перенастройка VENC без обрыва RTSP: держит одну PyAV-сессию, в `--mode rc` меняет bitrate/GOP/RC/FPS через `/api/mp4` и `/api/substream`, в `--mode res` — размер (`[venc] resolution_mode: live`), проверяет `applied:live`/`live-resize`, IDR/новую GOP, fps, отсутствие перезапуска (`app_start_ms` из `/api/status`), размеры декодированных кадров; `--cycles`, `--settle`, `--no-substream`, JSON в `output/bench/live` |
 | `osd_check.py` | захват кадров RTSP (`--path`, по умолчанию `/live/0`), попарный диф боксов OSD-регионов, сохранение полных кадров и кропов |
 | `stream_check.py` | сквозная проверка UDP/RTP-раздачи камеры и приёмника MediaMTX: чтение `stream`/`mp4` из `/userdata/divinus.yaml` по SSH, опрос `/v3/paths/list`, декодирование `rtsp://<host>:8554/cam` через PyAV, fps и отклонение от `mp4.fps`, `--compare-dut` — сверка с собственным RTSP камеры, `--latency` — задержка ретрансляции по совпадению кадров; при `--compare-dut` эталоном fps служит сама камера, иначе `mp4.fps`; JSON и CSV в `output/bench/stream` (учётные данные в артефакты не пишутся), код 1 — отклонение, код 2 — метрика не снята |
 | `geometry_check.py` | геометрия оверлеев и ePTZ: `--what zoom` — кроп на main/sub, `/mjpeg`/`/image.jpg`, критерий — нормированная корреляция с ожидаемым центром (mean\|diff\| печатается для справки); рестарт MP4 — отдельный opt-in `OKO_GEOMETRY_MP4_TESTS=1` (после смены кропа он ненадёжен); `--what boxes`/`--what osd` (opt-in `OKO_GEOMETRY_TESTS=1`) — совмещение NN-рамок и OSD-текста на 0/90/180/270; артефакты — `output/bench/geometry` |
@@ -137,6 +138,11 @@ bench/run.sh firmware_check.py --flash --target stm32 \
 # т.е. `mp4.enable` или `substream.enable`); `stream.enable` к RTSP отношения
 # не имеет — он только добавляет UDP/RTP-раздачу
 bench/run.sh osd_check.py --path /live/0 --seconds 5 --frames 2
+
+# Живая перенастройка VENC без пересоздания канала: rc (GOP/bitrate/RC/FPS)
+# и res (нужен [venc] resolution_mode: live)
+bench/run.sh live_video_check.py --mode rc --cycles 20 --no-substream
+bench/run.sh live_video_check.py --mode res --cycles 20
 
 # UDP/RTP → MediaMTX → RTSP: 20 с, сверка с RTSP самой камеры и задержка
 bench/run.sh stream_check.py --seconds 20 --latency --compare-dut

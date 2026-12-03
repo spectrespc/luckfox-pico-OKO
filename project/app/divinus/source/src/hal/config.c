@@ -227,9 +227,9 @@ enum ConfigError parse_int(
     if (!*end) {
         if (res < min || res > max) {
             HAL_DANGER("config",
-                "Can't parse param '%s' value '%s'. Value '%ld' is not in a "
-                "range [%d; %d].",
-                param_name, param_value, res, min, max);
+                "Can't parse param '%s.%s' value '%s'. Value '%ld' is not in "
+                "a range [%d; %d].",
+                section, param_name, param_value, res, min, max);
             return CONFIG_PARAM_ISNT_IN_RANGE;
         }
         *int_value = (int)res;

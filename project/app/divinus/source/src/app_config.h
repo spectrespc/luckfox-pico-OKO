@@ -98,6 +98,9 @@ struct AppConfig {
     bool venc_svc;
     bool venc_motion_deblur;
     unsigned char venc_min_qp, venc_max_qp, venc_min_iqp, venc_max_iqp;
+    /* live: change width/height on the running channel; restart: rebuild it
+     * (the verified default until the live resize soak passes). */
+    bool venc_resolution_live;
 
     // [substream]
     bool substream_enable;
@@ -303,6 +306,9 @@ extern struct AppConfig app_config;
 enum ConfigError app_config_parse(void);
 void app_config_restore(void);
 int app_config_save(void);
+/* Coalesces live VENC updates (30 s) and flushes the last state before exec. */
+int app_config_save_debounced(void);
+int app_config_flush(void);
 /* OKO: path of the config file that app_config_open() would use right now. */
 void app_config_path(char *out, size_t size);
 /* OKO: write the in-memory configuration as YAML to an already open stream. */

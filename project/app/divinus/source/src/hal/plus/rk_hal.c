@@ -6,6 +6,7 @@
 #include "rk_hal.h"
 #include "rk_af_stats.h"
 #include "rk_rgn_pack.h"
+#include "rk_venc_rate.h"
 #include "../boot_mark.h"
 #include "../../app_config.h"
 #include "../../analytics/nn_geom.h"
@@ -54,6 +55,18 @@ rk_vi_impl      rk_vi;
 rk_vpss_impl    rk_vpss;
 
 hal_chnstate rk_state[RK_VENC_CHN_NUM] = {0};
+/* Input rate of each VENC channel for the frame-rate control.  It is the
+ * sensor rate (30 fps for the SC230AI 1080p mode), not the configured output
+ * rate: RK_MPI_VENC_SetChnParam drops from src to dst, and using dst as src
+ * silently disables the drop. */
+static int rk_video_src_fps[RK_VENC_CHN_NUM];
+
+/* VPSS group input size and the per-channel mirror/flip applied at creation.
+ * A live resize must recreate the VPSS channel attribute with the same
+ * mirror/flip and may not exceed the group size. */
+static short rk_group_w, rk_group_h;
+static char rk_vpss_mirror[RK_VENC_CHN_NUM];
+static char rk_vpss_flip[RK_VENC_CHN_NUM];
 int (*rk_aud_cb)(hal_audframe*);
 int (*rk_vid_cb)(char, hal_vidstream*);
 
@@ -263,15 +276,13 @@ static void rk_apply_stream_settings(char index)
     }
 }
 
-int rk_channel_bind(char index)
+/* Crop/rotation + VPSS->VENC bind without touching VPSS enable.  The live
+ * resize path keeps the channel enabled (the vendor only changes VI attr on a
+ * running channel); the start path calls it after EnableChn. */
+static int rk_channel_link(char index)
 {
     int ret;
 
-    if (ret = rk_vpss.fnEnableChannel(_rk_vpss_grp, index))
-        return ret;
-
-    /* Apply the stored crop/rotation after EnableChn: the enable resets them
-     * and a live SetChnCrop/SetRotation does change the encoded picture. */
     rk_apply_stream_settings(index);
 
     {
@@ -295,9 +306,25 @@ int rk_channel_bind(char index)
     return EXIT_SUCCESS;
 }
 
+int rk_channel_bind(char index)
+{
+    int ret;
+
+    if (ret = rk_vpss.fnEnableChannel(_rk_vpss_grp, index))
+        HAL_WARNING("rk_vpss", "EnableChn %d returned %#x; binding anyway\n",
+            (int)index, ret);
+
+    /* Apply the stored crop/rotation after EnableChn: the enable resets them
+     * and a live SetChnCrop/SetRotation does change the encoded picture. */
+    return rk_channel_link(index);
+}
+
 int rk_channel_create(char index, short width, short height, char mirror, char flip)
 {
     int ret;
+
+    rk_vpss_mirror[(unsigned char)index] = mirror;
+    rk_vpss_flip[(unsigned char)index] = flip;
 
     {
         rk_vpss_chn channel;
@@ -341,9 +368,9 @@ int rk_channel_unbind(char index)
 {
     int ret;
 
-    if (ret = rk_vpss.fnDisableChannel(_rk_vpss_grp, index))
-        return ret;
-
+    /* The vendor resolution path unbinds before touching the channel.  Doing
+     * the VPSS disable first fails while the VENC is still bound
+     * (0xa0028008), so unbind first and treat the disable result as advisory. */
     {
         rk_sys_bind source = { .module = RK_SYS_MOD_VPSS,
             .device = _rk_vpss_grp, .channel = index };
@@ -353,12 +380,96 @@ int rk_channel_unbind(char index)
             return ret;
     }
 
+    if (ret = rk_vpss.fnDisableChannel(_rk_vpss_grp, index))
+        HAL_WARNING("rk_vpss", "DisableChn %d after unbind returned %#x; "
+            "continuing with the resize\n", (int)index, ret);
+
     return EXIT_SUCCESS;
+}
+
+/* Vendor rk_video_set_resolution() for our VPSS->VENC pair: unbind, change
+ * the VENC picture size, reprogram the VPSS channel, bind again.  Only the
+ * group size is allowed (the sensor has no larger mode), and the caller is
+ * responsible for the RGN overlays and the mp4 header. */
+void rk_video_group_size(short *width, short *height)
+{
+    if (width) *width = rk_group_w;
+    if (height) *height = rk_group_h;
+}
+
+int rk_channel_resize(char index, short width, short height)
+{
+    rk_venc_chn attr, saved;
+    short oldWidth, oldHeight;
+    int ret = EXIT_SUCCESS;
+
+    if (width < 16 || height < 16 || !rk_state[(unsigned char)index].enable)
+        return EXIT_FAILURE;
+    if (rk_group_w > 0 && (width > rk_group_w || height > rk_group_h))
+        return EXIT_FAILURE;
+
+    memset(&attr, 0, sizeof(attr));
+    if (rk_venc.fnGetChannelConfig((int)index, &attr))
+        return EXIT_FAILURE;
+    saved = attr;
+    oldWidth = (short)attr.attrib.pic.width;
+    oldHeight = (short)attr.attrib.pic.height;
+
+    {
+        rk_sys_bind source = { .module = RK_SYS_MOD_VPSS,
+            .device = _rk_vpss_grp, .channel = index };
+        rk_sys_bind dest = { .module = RK_SYS_MOD_VENC,
+            .device = _rk_venc_dev, .channel = index };
+        if (rk_sys.fnUnbind(&source, &dest))
+            return EXIT_FAILURE;
+    }
+
+    attr.attrib.pic.width = width;
+    attr.attrib.pic.height = height;
+    attr.attrib.vir.width = width;
+    attr.attrib.vir.height = height;
+    {
+        unsigned int need = (unsigned int)width * height * 3 / 2;
+        if (attr.attrib.bufSize < need) attr.attrib.bufSize = need;
+    }
+    if (rk_group_w > 0) {
+        attr.attrib.maxPic.width = rk_group_w;
+        attr.attrib.maxPic.height = rk_group_h;
+    }
+    if (rk_venc.fnSetChannelConfig((int)index, &attr)) {
+        ret = EXIT_FAILURE;
+        goto restore_venc;
+    }
+
+    if (rk_channel_create(index, width, height,
+            rk_vpss_mirror[(unsigned char)index],
+            rk_vpss_flip[(unsigned char)index])) {
+        ret = EXIT_FAILURE;
+        goto restore_size;
+    }
+    if (rk_channel_link(index)) {
+        ret = EXIT_FAILURE;
+        goto restore_size;
+    }
+
+    return EXIT_SUCCESS;
+
+restore_size:
+    rk_channel_create(index, oldWidth, oldHeight,
+        rk_vpss_mirror[(unsigned char)index],
+        rk_vpss_flip[(unsigned char)index]);
+restore_venc:
+    rk_venc.fnSetChannelConfig((int)index, &saved);
+    rk_channel_link(index);
+    return ret;
 }
 
 int rk_pipeline_create(short width, short height)
 {
     int ret, v4l2dev = rk_sensor_find_v4l2_endpoint();
+
+    rk_group_w = width;
+    rk_group_h = height;
     char endpoint[32], *snrStart, *snrEnd;
 
     if (v4l2dev < 0)
@@ -831,6 +942,14 @@ static int rk_region_box_create_locked(char handle, int width, int height,
     pw = rk_rgn_pad16((unsigned int)width);
     ph = rk_rgn_pad16((unsigned int)height);
     if (pw > 8192 || ph > 8192) return EXIT_FAILURE;
+    /* Vendor rkipc_osd_draw_nn_init(): allocate the canvas for the group
+     * maximum and SetAttr the actual size, so a later live resize can grow
+     * back without reallocating the region. */
+    unsigned int cw = pw, ch = ph;
+    if (rk_group_w > 0) {
+        cw = rk_rgn_pad16((unsigned int)MAX((int)rk_group_w, width));
+        ch = rk_rgn_pad16((unsigned int)MAX((int)rk_group_h, height));
+    }
 
     if (rk_box[slot].ready && rk_box[slot].width == (int)pw &&
         rk_box[slot].height == (int)ph && rk_box[slot].layer == layer &&
@@ -845,18 +964,29 @@ static int rk_region_box_create_locked(char handle, int width, int height,
     memset(&region, 0, sizeof(region));
     region.type = RK_RGN_TYPE_OVERLAY;
     region.overlay.pixFmt = RK_PIXFMT_2BPP;
-    region.overlay.size.width = pw;
-    region.overlay.size.height = ph;
+    region.overlay.size.width = cw;
+    region.overlay.size.height = ch;
     /* A single canvas matches the vendor NN overlay; double buffering can
      * keep showing the previous frame until the next UpdateCanvas. */
     region.overlay.canvas = 1;
 
     if (ret = rk_rgn.fnCreateRegion(handle, &region)) {
         HAL_DANGER("rk_rgn", "Creating the 2BPP overlay region %d "
-            "(%ux%u) failed with %#x!\n", handle, pw, ph, ret);
+            "(%ux%u) failed with %#x!\n", handle, cw, ch, ret);
         return ret;
     }
     rk_box[slot].ready = 1;
+
+    if (cw != pw || ch != ph) {
+        region.overlay.size.width = pw;
+        region.overlay.size.height = ph;
+        if (rk_rgn.fnSetRegionConfig(handle, &region)) {
+            HAL_DANGER("rk_rgn", "Trimming the 2BPP overlay region %d "
+                "to %ux%u failed\n", handle, pw, ph);
+            rk_region_box_destroy_locked(handle);
+            return EXIT_FAILURE;
+        }
+    }
 
     memset(&attrib, 0, sizeof(attrib));
     attrib.show = 1;
@@ -904,6 +1034,102 @@ static int rk_region_box_create(char handle, int width, int height, int layer,
     return ret;
 }
 
+/* Vendor rkipc_osd_draw_nn_change(): detach the region, change only
+ * stOverlay.stSize and reattach.  The canvas was created for the group size,
+ * so a live resize within the sensor mode does not destroy the region.  If
+ * any MPI call refuses, fall back to the proven destroy/create path. */
+static int rk_region_box_resize_locked(int handle, int width, int height)
+{
+    char targets[3] = {0};
+    rk_rgn_cnf region;
+    rk_rgn_chn attrib;
+    unsigned int pw, ph;
+    int count, slot = rk_rgn_box_slot(handle);
+
+    if (slot < 0) return EXIT_SUCCESS;
+    if (!rk_box[slot].ready) return EXIT_SUCCESS;
+
+    pw = rk_rgn_pad16((unsigned int)width);
+    ph = rk_rgn_pad16((unsigned int)height);
+    if (width < 16 || height < 16 || pw > 8192 || ph > 8192)
+        return EXIT_FAILURE;
+    if (rk_box[slot].width == (int)pw && rk_box[slot].height == (int)ph)
+        return EXIT_SUCCESS;
+
+    count = rk_region_targets(targets, sizeof(targets));
+    if (count < 1) return EXIT_FAILURE;
+
+    for (int i = 0; i < RK_VENC_CHN_NUM; i++) {
+        rk_sys_bind target = { .module = RK_SYS_MOD_VENC,
+            .device = _rk_venc_dev, .channel = i };
+        rk_rgn.fnDetachChannel(handle, &target);
+    }
+
+    memset(&region, 0, sizeof(region));
+    if (rk_rgn.fnGetRegionConfig(handle, &region))
+        goto rebuild;
+    region.overlay.size.width = pw;
+    region.overlay.size.height = ph;
+    if (rk_rgn.fnSetRegionConfig(handle, &region))
+        goto rebuild;
+
+    memset(&attrib, 0, sizeof(attrib));
+    attrib.show = 1;
+    attrib.type = RK_RGN_TYPE_OVERLAY;
+    attrib.overlay.bgAlpha = 0;
+    attrib.overlay.fgAlpha = 255;
+    attrib.overlay.point.x = 0;
+    attrib.overlay.point.y = 0;
+    attrib.overlay.layer = (unsigned int)rk_box[slot].layer;
+    attrib.overlay.colorLut[0] = rk_box[slot].lut0;
+    attrib.overlay.colorLut[1] = rk_box[slot].lut1;
+
+    for (int i = 0; i < count; i++) {
+        rk_sys_bind target = { .module = RK_SYS_MOD_VENC,
+            .device = _rk_venc_dev, .channel = targets[i] };
+        if (rk_rgn.fnAttachChannel(handle, &target, &attrib))
+            goto rebuild;
+    }
+
+    rk_box[slot].width = (int)pw;
+    rk_box[slot].height = (int)ph;
+    HAL_INFO("rk_rgn", "2BPP overlay region %d resized to %ux%u\n",
+        handle, pw, ph);
+    return EXIT_SUCCESS;
+
+rebuild:
+    {
+        int layer = rk_box[slot].layer;
+        unsigned int lut0 = rk_box[slot].lut0;
+        unsigned int lut1 = rk_box[slot].lut1;
+
+        rk_region_box_destroy_locked(handle);
+        return rk_region_box_create_locked(handle, width, height, layer,
+            lut0, lut1);
+    }
+}
+
+int rk_region_resize(int handle, int width, int height)
+{
+    int ret;
+
+    if (rk_rgn_box_slot(handle) < 0) return EXIT_SUCCESS;
+    pthread_mutex_lock(&rk_box_mtx);
+    ret = rk_region_box_resize_locked(handle, width, height);
+    pthread_mutex_unlock(&rk_box_mtx);
+    return ret;
+}
+
+int rk_region_nn_resize(int width, int height)
+{
+    return rk_region_resize(RK_RGN_NN_HANDLE, width, height);
+}
+
+int rk_region_ivs_resize(int width, int height)
+{
+    return rk_region_resize(RK_RGN_IVS_HANDLE, width, height);
+}
+
 static int rk_region_box_begin(char handle, void **addr,
     unsigned int *stridePx, unsigned int *width, unsigned int *height)
 {
@@ -942,15 +1168,18 @@ static int rk_region_box_begin(char handle, void **addr,
     stride = cv.virWidth ? cv.virWidth : cv.size.width;
     if (cv.pixFmt != RK_PIXFMT_2BPP || !cv.virAddr || !cv.virHeight ||
         cv.size.width < 16 || cv.size.height < 16 ||
-        cv.size.width != (unsigned int)rk_box[slot].width ||
-        cv.size.height != (unsigned int)rk_box[slot].height ||
+        cv.size.width < (unsigned int)rk_box[slot].width ||
+        cv.size.height < (unsigned int)rk_box[slot].height ||
         stride < cv.size.width || stride > 8192 || (stride & 3))
         return EXIT_FAILURE;
 
+    /* The canvas may be allocated for the group maximum while the region
+     * attribute (and rk_box) is the actual picture size; pack only the
+     * actual rows/columns and keep the reported stride. */
     *addr = (void *)(uintptr_t)cv.virAddr;
     *stridePx = stride;
-    *width = cv.size.width;
-    *height = cv.size.height;
+    *width = (unsigned int)rk_box[slot].width;
+    *height = (unsigned int)rk_box[slot].height;
     return EXIT_SUCCESS;
 }
 
@@ -1153,6 +1382,13 @@ int rk_video_create(char index, hal_vidconfig *config)
     rk_venc_chn channel;
     memset(&channel, 0, sizeof(channel));
 
+    /* SC230AI runs its 1080p mode at 30 fps regardless of the configured
+     * stream target; other sensors keep the requested rate as the source. */
+    rk_video_src_fps[(unsigned char)index] = strstr(sensor, "sc230ai")
+        ? 30 : config->framerate;
+    if (rk_video_src_fps[(unsigned char)index] < 1)
+        rk_video_src_fps[(unsigned char)index] = 30;
+
     channel.gop.mode = config->smartp ?
         RK_VENC_GOPMODE_SMARTP : RK_VENC_GOPMODE_NORMALP;
     channel.gop.virIdrLen = config->virIdr ? config->virIdr : config->gop;
@@ -1160,61 +1396,9 @@ int rk_video_create(char index, hal_vidconfig *config)
     channel.gop.tsvcPreload = config->smartp ? 1 : 0;
     if (config->codec == HAL_VIDCODEC_JPG || config->codec == HAL_VIDCODEC_MJPG) {
         channel.attrib.codec = RK_VENC_CODEC_MJPG;
-        switch (config->mode) {
-            case HAL_VIDMODE_CBR:
-                channel.rate.mode = RK_VENC_RATEMODE_MJPGCBR;
-                channel.rate.mjpgCbr = (rk_venc_rate_mjpgcbr){ .statTime = 1,
-                    .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1,
-                    .bitrate = config->bitrate }; break;
-            case HAL_VIDMODE_VBR:
-                channel.rate.mode = RK_VENC_RATEMODE_MJPGVBR;
-                channel.rate.mjpgVbr = (rk_venc_rate_mjpgvbr){ .statTime = 1,
-                    .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1, .bitrate = config->bitrate,
-                    .maxBitrate = MAX(config->bitrate, config->maxBitrate),
-                    .minBitrate = MIN(config->bitrate, config->maxBitrate) }; break;
-            case HAL_VIDMODE_QP:
-                channel.rate.mode = RK_VENC_RATEMODE_MJPGQP;
-                channel.rate.mjpgQp = (rk_venc_rate_mjpgqp){ .srcFpsNum = config->framerate,
-                    .srcFpsDen = 1, .dstFpsNum = config->framerate, .dstFpsDen = 1,
-                    .quality = config->maxQual }; break;
-            default:
-                HAL_ERROR("rk_venc", "MJPEG encoder can only support CBR, VBR or fixed QP modes!");
-        }
     } else if (config->codec == HAL_VIDCODEC_H265) {
         channel.attrib.codec = RK_VENC_CODEC_H265;
         channel.attrib.profile = MAX(config->profile, 1);
-        switch (config->mode) {
-            case HAL_VIDMODE_CBR:
-                channel.rate.mode = RK_VENC_RATEMODE_H265CBR;
-                channel.rate.h265Cbr = (rk_venc_rate_h26xcbr){ .gop = config->gop,
-                    .statTime = 1, .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1,
-                    .bitrate = config->bitrate }; break;
-            case HAL_VIDMODE_VBR:
-                channel.rate.mode = RK_VENC_RATEMODE_H265VBR;
-                channel.rate.h265Vbr = (rk_venc_rate_h26xvbr){ .gop = config->gop,
-                    .statTime = 1, .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1, .bitrate = config->bitrate,
-                    .maxBitrate = MAX(config->bitrate, config->maxBitrate),
-                    .minBitrate = MIN(config->bitrate, config->maxBitrate) }; break;
-            case HAL_VIDMODE_QP:
-                channel.rate.mode = RK_VENC_RATEMODE_H265QP;
-                channel.rate.h265Qp = (rk_venc_rate_h26xqp){ .gop = config->gop,
-                    .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1, .interQual = config->maxQual,
-                    .predQual = config->minQual, .bipredQual = config->minQual }; break;
-            case HAL_VIDMODE_AVBR:
-                channel.rate.mode = RK_VENC_RATEMODE_H265AVBR;
-                channel.rate.h265Avbr = (rk_venc_rate_h26xvbr){ .gop = config->gop,
-                    .statTime = 1, .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1, .bitrate = config->bitrate,
-                    .maxBitrate = MAX(config->bitrate, config->maxBitrate),
-                    .minBitrate = MIN(config->bitrate, config->maxBitrate) }; break;
-            default:
-                HAL_ERROR("rk_venc", "H.265 encoder does not support this mode!");
-        }
     } else if (config->codec == HAL_VIDCODEC_H264) {
         channel.attrib.codec = RK_VENC_CODEC_H264;
         switch (config->profile) {
@@ -1224,37 +1408,10 @@ int rk_video_create(char index, hal_vidconfig *config)
             default: HAL_ERROR("rk_venc", "H.264 encoder does not support this profile!");
         }
         channel.attrib.h264.level = 41;
-        switch (config->mode) {
-            case HAL_VIDMODE_CBR:
-                channel.rate.mode = RK_VENC_RATEMODE_H264CBR;
-                channel.rate.h264Cbr = (rk_venc_rate_h26xcbr){ .gop = config->gop,
-                    .statTime = 1, .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1,
-                    .bitrate = config->bitrate }; break;
-            case HAL_VIDMODE_VBR:
-                channel.rate.mode = RK_VENC_RATEMODE_H264VBR;
-                channel.rate.h264Vbr = (rk_venc_rate_h26xvbr){ .gop = config->gop,
-                    .statTime = 1, .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1, .bitrate = config->bitrate,
-                    .maxBitrate = MAX(config->bitrate, config->maxBitrate),
-                    .minBitrate = MIN(config->bitrate, config->maxBitrate) }; break;
-            case HAL_VIDMODE_QP:
-                channel.rate.mode = RK_VENC_RATEMODE_H264QP;
-                channel.rate.h264Qp = (rk_venc_rate_h26xqp){ .gop = config->gop,
-                    .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1, .interQual = config->maxQual,
-                    .predQual = config->minQual, .bipredQual = config->minQual }; break;
-            case HAL_VIDMODE_AVBR:
-                channel.rate.mode = RK_VENC_RATEMODE_H264AVBR;
-                channel.rate.h264Avbr = (rk_venc_rate_h26xvbr){ .gop = config->gop,
-                    .statTime = 1, .srcFpsNum = config->framerate, .srcFpsDen = 1,
-                    .dstFpsNum = config->framerate, .dstFpsDen = 1, .bitrate = config->bitrate,
-                    .maxBitrate = MAX(config->bitrate, config->maxBitrate),
-                    .minBitrate = MIN(config->bitrate, config->maxBitrate) }; break;
-            default:
-                HAL_ERROR("rk_venc", "H.264 encoder does not support this mode!");
-        }
     } else HAL_ERROR("rk_venc", "This codec is not supported by the hardware!");
+
+    if (rk_venc_rate_set(&channel.rate, config->codec, config))
+        HAL_ERROR("rk_venc", "Encoder does not support this rate control mode!");
 
     channel.attrib.pixFmt = RK_PIXFMT_YUV420SP;
     channel.attrib.bufSize = config->height * config->width * 3 / 2;
@@ -1324,6 +1481,15 @@ int rk_video_create(char index, hal_vidconfig *config)
 int rk_video_destroy(char index)
 {
     int ret;
+    hal_chnrole role = rk_state[index].role;
+
+    /* Vendor rk_video_deinit() tears the OSD down before the VENC pipes and
+     * rk_video_init() creates it again afterwards.  Recreating a region after
+     * the old channel is already gone leaves librockit with a stale mapping
+     * (0xfffffffe on SetBitmap), so destroy the text/box regions while the
+     * channel still exists. */
+    if (role == HAL_CHNROLE_MAIN)
+        rk_region_destroy_all();
 
     rk_state[index].enable = 0;
     rk_state[index].role = HAL_CHNROLE_NONE;
@@ -1348,6 +1514,14 @@ int rk_video_destroy(char index)
         return ret;
 
     return EXIT_SUCCESS;
+}
+
+void rk_region_destroy_all(void)
+{
+    for (int i = 0; i < 10; i++)   /* text OSD handles 0..MAX_OSD-1 */
+        rk_region_destroy((char)i);
+    rk_region_nn_destroy();
+    rk_region_ivs_destroy();
 }
 
 int rk_video_destroy_all(void)
@@ -1896,7 +2070,10 @@ int rk_system_init(char *snrConfig)
 
 int rk_system_identify(void)
 {
-    if (access("/proc/rk_cma", F_OK))
+    /* The product kernel exposes /proc/rk_cma; a vendor thunder-boot or other
+     * Rockchip kernel may not, but still has the rockit MPI node.  Use it as
+     * the fallback so the same divinus binary can run on both. */
+    if (access("/proc/rk_cma", F_OK) && access("/dev/mpi/vsys", F_OK))
         return 0;
 
     plat = HAL_PLATFORM_RK;
@@ -1991,6 +2168,53 @@ int rk_video_apply_extras(char channel, const hal_vidconfig *config)
     }
 
     return ret;
+}
+
+/* Vendor rkipc recipe (rk_video_set_gop/set_max_rate/set_RC_mode): read the
+ * whole channel attribute, mutate stRcAttr and write it back.  Only the rate
+ * block is replaced here; attrib and gop stay exactly as the channel was
+ * created with. */
+int rk_video_apply_rc(char channel, const hal_vidconfig *config)
+{
+    rk_venc_chn attr;
+    rk_venc_rate rate;
+
+    if (!config) return EXIT_FAILURE;
+    memset(&attr, 0, sizeof(attr));
+    if (rk_venc.fnGetChannelConfig(channel, &attr))
+        return EXIT_FAILURE;
+
+    if (rk_venc_rate_set(&rate, config->codec, config))
+        return EXIT_FAILURE;
+
+    attr.rate = rate;
+    if (rk_venc.fnSetChannelConfig(channel, &attr))
+        return EXIT_FAILURE;
+
+    /* The RC attribute carries the target frame rate for the rate-control
+     * algorithm, but on RV1106 it does not drop frames by itself.  The live
+     * fps switch is the channel param frame-rate control, the same mechanism
+     * rk_aiisp_update() already uses. */
+    {
+        rk_venc_para para;
+
+        memset(&para, 0, sizeof(para));
+        if (rk_venc.fnGetChannelParam(channel, &para))
+            return EXIT_FAILURE;
+        /* Keep the sensor input rate and change only the output rate.  Using
+         * the target as the source makes MPP consider src == dst and emit
+         * every frame, which is exactly the bug this block fixes. */
+        para.frateOn = 1;
+        para.srcFpsNum = rk_video_src_fps[(unsigned char)channel] > 0
+            ? rk_video_src_fps[(unsigned char)channel] : 30;
+        para.srcFpsDen = 1;
+        para.dstFpsNum = config->framerate;
+        para.dstFpsDen = 1;
+        if (rk_venc.fnSetChannelParam(channel, &para))
+            return EXIT_FAILURE;
+    }
+
+    return EXIT_SUCCESS;
 }
 
 int rk_video_set_rotation(char channel, hal_rotation rotation)

@@ -5,7 +5,7 @@
 в `FEATURES_VERIFIED.md`; паспорт платформы, общие примечания и команды
 проверки — в `FEATURES.md`; открытые дефекты и обходы — в `KNOWN_ISSUES.md`.
 
-Статус на 2026-11-24. Пометки: **ограничено** — работает с оговоркой;
+Статус на 2026-12-03. Пометки: **ограничено** — работает с оговоркой;
 **заблокировано** — отказ с причиной.
 
 ## Русский
@@ -15,6 +15,7 @@
 | Группа | Функционал | Описание | Управление (API, секция YAML) | Что добавлено (OKO vs вендорский V1.4) | Статус |
 |---|---|---|---|---|---|
 | Видео и стриминг | SmartP | Настройка GOP | `/api/venc`, `[venc]` | SmartP stage `divinus` | **ограничено** — применяется со следующего старта, не перепроверялся |
+| Видео и стриминг | Живое разрешение | `[venc] resolution_mode: live`: `width/height` меняются на работающей паре VPSS→VENC (unbind → `SetChnAttr` → VPSS attr → bind), RGN `SetAttr`, IDR; размер ≤ VPSS-группы | `/api/mp4`, `/api/substream`, `[venc] resolution_mode` | `rk_channel_resize`; `rk_region_resize`; `media_apply_resolution`; `record_clip_reset`; `research/venc-live-reconfig/` | **ограничено (2026-12-03)** — 200/200 циклов 1920→1280→640→1920 на main (3600 проверок, 0 ошибок): та же RTSP-сессия, размеры кадров совпадают, `applied:live-resize`, `app_start_ms` не меняется; OSD-рамки YOLO/IVS, запись/клипы, wake-окно и `default live` не проверены; default — `restart` |
 | Видео и стриминг | IVS | Детекция движения/объектов, снимок, клип, OSD | `/api/ivs`, `[ivs]` | IVS stage `divinus` + `gating.c`; выделенный VI-канал 2 и `ivs.min_area` (2026-11-15) | **ограничено** — MD, `min_area`, OSD, снимок/клип и 15-мин soak подтверждены 2026-11-15 (`FEATURES_VERIFIED.md`); статичная сцена 45 с при `min_area=2` — 0 событий; OD не проверен: в кадре не было объекта (пустая сцена), `cause:"od"` на стенде не наблюдался |
 | Видео и стриминг | Рамки IVS: живое переключение | `ivs.boxes_mode: live` — регион 13 уничтожается и создаётся в работающем IVS-потоке без рестарта приложения | `/api/ivs?boxes=0\|1` при `boxes_mode: live`, `[ivs] boxes_mode` | `ivs_events.c` (`ivs_boxes_request`, create/destroy в потоке) | **ограничено (2026-11-15)** — create и destroy подтверждены в консоли (`2BPP overlay region 13 destroyed/created`), падений и ошибок ядра нет; полные 200 циклов не прогнаны: регион создаётся только на первый результат IVS после включения, а статичная сцена даёт результаты редкими пачками (3 реальные пары за 51 окно). По умолчанию режим `restart`; историю SIGSEGV см. KI-063 |
 | Видео и стриминг | Runtime IQ | `switch_scene`, `updateIq` | `/api/iq`, `[iq]` | runtime IQ stage `divinus` | **ограничено** — сцена принята; `updateIq` не проверялся |
@@ -136,11 +137,12 @@ reason (**blocked**) or not yet verified. Confirmed features are in
 commands are in `FEATURES.md`; open defects and workarounds are in
 `KNOWN_ISSUES.md`.
 
-Status as of 2026-11-19.
+Status as of 2026-12-03.
 
 | Group | Feature | Description | Control (API, YAML section) | What was added (OKO vs vendor V1.4) | Status |
 |---|---|---|---|---|---|
 | Video and streaming | SmartP | GOP change | `/api/venc`, `[venc]` | SmartP stage in `divinus` | **limited** — applies on next start, not re-verified |
+| Video and streaming | Live resolution | `[venc] resolution_mode: live`: `width/height` change on the running VPSS→VENC pair (unbind → `SetChnAttr` → VPSS attr → bind), RGN `SetAttr`, IDR; size ≤ the VPSS group | `/api/mp4`, `/api/substream`, `[venc] resolution_mode` | `rk_channel_resize`; `rk_region_resize`; `media_apply_resolution`; `record_clip_reset`; `research/venc-live-reconfig/` | **limited (2026-12-03)** — 200/200 cycles of 1920→1280→640→1920 on main (3600 checks, 0 failures): the same RTSP session, decoded sizes match, `applied:live-resize`, `app_start_ms` unchanged; YOLO/IVS box OSD, recording/clips, the wake window and `default live` are untested; the default stays `restart` |
 | Video and streaming | IVS | Motion/object detection, snapshot, clip, OSD | `/api/ivs`, `[ivs]` | IVS stage in `divinus` + `gating.c`; dedicated VI channel 2 and `ivs.min_area` (2026-11-15) | **limited** — MD, `min_area`, OSD, snapshot/clip actions and a 15 min soak verified on 2026-11-15 (`FEATURES_VERIFIED.md`); a 45 s static scene with `min_area=2` produced 0 events; OD not verified: no object was in the frame (empty scene), `cause:"od"` was never observed on the bench |
 | Video and streaming | IVS boxes: live switch | `ivs.boxes_mode: live` — region 13 is destroyed and created inside the running IVS thread without an application restart | `/api/ivs?boxes=0\|1` with `boxes_mode: live`, `[ivs] boxes_mode` | `ivs_events.c` (`ivs_boxes_request`, create/destroy in the thread) | **limited (2026-11-15)** — create and destroy are confirmed on the console (`2BPP overlay region 13 destroyed/created`), no crashes and no kernel errors; the full 200 cycles were not run: the region is only created on the first IVS result after enabling, and a static scene produces results in rare bursts (3 real pairs over 51 windows). The default mode is `restart`; for the SIGSEGV history see KI-063 |
 | Video and streaming | Runtime IQ | `switch_scene`, `updateIq` | `/api/iq`, `[iq]` | runtime IQ stage in `divinus` | **limited** — scene switch accepted, `updateIq` untested |

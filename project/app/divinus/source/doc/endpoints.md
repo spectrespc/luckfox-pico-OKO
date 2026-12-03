@@ -129,6 +129,9 @@ Gets live system status information.
 ```json
 {
   "chip": "rv11xx",
+  "pid": 421,
+  "start_ticks": 18342,
+  "app_start_ms": 592314,
   "loadavg": [0.05, 0.07, 0.06],
   "memory": "62/121MB",
   "sensor": "sc230ai",
@@ -148,6 +151,12 @@ Gets live system status information.
   }
 }
 ```
+
+`pid`, `start_ticks` (the kernel start time from `/proc/self/stat`) and
+`app_start_ms` (monotonic milliseconds taken in `main`) identify the running
+instance.  A graceful restart uses `execvp()`: it keeps the pid and even the
+kernel `start_ticks`, so `app_start_ms` is the field that changes.  The bench
+uses it to prove that a live VENC update did not restart the application.
 
 `sd_total_mb` and `sd_free_mb` are MiB taken from `statvfs("/mnt/sdcard")`: the
 mounted FAT32 volume, not the advertised card size. Both are `0` while the card
@@ -317,11 +326,39 @@ Configures the H.26x MP4 stream.
 | GET    | `enable`   | Enable/disable MP4 stream                  |
 | GET    | `width`    | Video width (px)                           |
 | GET    | `height`   | Video height (px)                          |
-| GET    | `fps`      | Frames per second                          |
-| GET    | `bitrate`  | Bits per second                            |
+| GET    | `fps`      | Frames per second (1..60)                  |
+| GET    | `gop`      | GOP length in frames (1..600)              |
+| GET    | `bitrate`  | Bits per second (32..65535)                |
 | GET    | `h265`     | Use H.265 instead of H.264                 |
 | GET    | `mode`     | Compression mode (CBR, VBR, QP, ABR, AVBR) |
 | GET    | `profile`  | Profile (BP/BASELINE, MP/MAIN, HP/HIGH)    |
+
+A request that only changes `fps`, `gop`, `bitrate` or `mode` is applied to
+the running channel through `RK_MPI_VENC_GetChnAttr`/`SetChnAttr` and followed
+by an IDR, so the RTSP/WebUI viewers stay connected (`"applied":"live"`).
+`h265`, `profile` and `enable` are applied by a graceful application restart
+(`"applied":"restart"`), following the vendor `rk_video_restart()` sequence:
+a partial VENC destroy/recreate leaves the RGN channel mapping invalid
+(KI-083). If a live write is rejected the endpoint also restarts. A request made while a focus/zero job or a
+firmware write is running is refused with `"applied":"false"` and the saved
+configuration is rolled back. Invalid or out-of-range values are ignored; in
+particular an unknown `mode` is not treated as a live change. Live edits are
+coalesced (at most one config write per 30 s) and flushed before a SIGHUP
+restart, so a slider drag does not wear the `/userdata` flash.
+
+`width`/`height` follow `[venc] resolution_mode`:
+
+- `restart` (default) — the setting is saved and the application performs one
+  graceful restart (`"applied":"restart"`), so the main pipe and its overlays
+  are rebuilt in the vendor `main -> sub -> JPEG` order.
+- `live` — the running VPSS→VENC pair is resized with the vendor
+  `rk_video_set_resolution()` sequence (unbind, `SetChnAttr`, VPSS attr,
+  bind), the 2BPP box canvases are resized with `RGN_SetAttr`, text OSD is
+  re-anchored, the mp4 header is reset and an IDR is sent
+  (`"applied":"live-resize"`). The size may not exceed the VPSS group
+  (sensor mode); a larger request is `400 {"error":"bad_size"}` and the
+  configuration is rolled back. If the live write fails the endpoint falls
+  back to the graceful restart (`"applied":"restart"`).
 
 **Response**
 ```json
@@ -330,10 +367,14 @@ Configures the H.26x MP4 stream.
   "width": 1280,
   "height": 720,
   "fps": 30,
+  "gop": 30,
   "h265": false,
   "mode": "VBR",
   "profile": "MP",
-  "bitrate": 2000000
+  "bitrate": 2000000,
+  "resolution_mode": "live",
+  "applied": "live",
+  "note": "encoder parameters applied live (IDR sent)"
 }
 ```
 
@@ -576,7 +617,9 @@ the rotated picture.
 | GET | `min_qp`, `max_qp`, `min_iqp`, `max_iqp` | QP window |
 
 SVC/deblur/QP are applied to the running channels; SmartP is stored for the
-next start. The response contains a `note` that says so.
+next start. The response contains a `note` that says so. GOP, bitrate, RC mode
+and FPS are changed through `/api/mp4` and `/api/substream` and are applied
+live there (see below).
 
 #### `/api/substream`
 
@@ -591,10 +634,22 @@ Second H.26x stream served at `/live/1`.
 | GET | `width`, `height`, `fps`, `gop`, `bitrate`, `profile` | Encoder parameters |
 
 Disable keeps the encoder channel allocated (soft stop, `/live/1` returns 404)
-so re-enabling is immediate.  If the channel does not exist yet, or when
-encoder parameters change, the setting is saved and the application performs
-one graceful restart to create the channel in the RGN-safe
-`main -> sub -> JPEG` order.  With IVS running there are only three VENC slots.
+so re-enabling is immediate.  A change of `mode`, `fps`, `gop` or `bitrate`
+on an existing channel is applied live to both H.26x channels
+(`"applied":"live"`, followed by an IDR) without a SIGHUP.  `codec` and
+`profile` still change the channel attribute; they, and creating a channel
+that does not exist yet, save the setting and perform one graceful restart in
+the RGN-safe `main -> sub -> JPEG` order (`"applied":"restart"`).  If the live
+write is rejected, the endpoint falls back to that restart.  A live request
+during a focus/flash job returns `"applied":"false"`, and the in-memory
+settings are rolled back.
+
+`width`/`height` on an existing sub channel with
+`[venc] resolution_mode: live` are resized in place (`"applied":"live-resize"`,
+IDR sent); the size may not exceed the VPSS group (a larger request is
+`400 {"error":"bad_size"}` and the settings are rolled back).  With the
+default `restart` mode the setting is applied by the graceful restart.  With
+IVS running there are only three VENC slots.
 
 #### `/api/streams`
 

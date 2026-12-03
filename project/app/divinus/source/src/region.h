@@ -80,3 +80,7 @@ void region_stop();
 /* Drops every region on the next thread tick.  Called after VENC channels are
  * recreated so the overlays are reattached to the new channels. */
 void region_invalidate(void);
+
+/* Re-render and re-anchor the existing text/bitmap OSDs on the next tick
+ * without destroying their canvases (used after a live VENC resize). */
+void region_refresh(void);

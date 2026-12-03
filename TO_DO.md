@@ -776,7 +776,7 @@ applications»), поэтому по `AGENTS.md` §6 он остаётся сп�
 | `klog()` в `/dev/kmsg` + замеры стадий (`vi en`, `Aiq` в µs) | 676–685, 626, 927 | готовая методика измерения boot-тайминга через `dmesg`/UART |
 | Ленивый RTSP: первые 30 кадров не отдаются, `create_rtsp_demo(554)` на 30-м | 385–408 | идея «прогрева» перед публикацией потока |
 | Лог джиттера PTS в `/tmp/pts.txt` (`delay = now - pts`) | 291–313 | простая метрика end-to-end задержки |
-| Смена разрешения на ходу (unbind → `SetChnAttr` → rebind) | 329–383 | **не переносить**: рискованно, у `divinus` есть свой ePTZ/кроп |
+| Смена разрешения на ходу (unbind → `SetChnAttr` → rebind) | 329–383 | **перенесено 2026-12-03** в `divinus` как opt-in `[venc] resolution_mode: live` (VPSS→VENC unbind → VENC SetChnAttr → VPSS attr → bind, RGN `SetAttr`, IDR); default остаётся `restart`. Обоснование и ограничения — `research/venc-live-reconfig/README.md` |
 
 Дефекты, из-за которых код нельзя брать как есть:
 

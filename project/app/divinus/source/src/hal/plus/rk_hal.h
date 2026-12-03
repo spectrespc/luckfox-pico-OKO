@@ -59,6 +59,12 @@ int rk_channel_bind(char index);
 int rk_channel_create(char index, short width, short height, char mirror, char flip);
 int rk_channel_grayscale(char enable);
 int rk_channel_unbind(char index);
+/* Live VPSS/VENC resize (<= the VPSS group size), vendor
+ * rk_video_set_resolution() sequence; the caller re-applies rate/fps and the
+ * region canvases. */
+int rk_channel_resize(char index, short width, short height);
+/* VPSS group input size (sensor mode); 0/0 before the pipeline exists. */
+void rk_video_group_size(short *width, short *height);
 
 int rk_pipeline_create(short width, short height);
 void rk_pipeline_destroy(void);
@@ -68,6 +74,10 @@ int rk_vpss_set_chn_rotation(char channel, hal_rotation rotation);
 int rk_vpss_get_chn_rotation(char channel, hal_rotation *rotation);
 int rk_video_set_rotation(char channel, hal_rotation rotation);
 int rk_video_apply_extras(char channel, const hal_vidconfig *config);
+/* Live rate-control update: reads the channel attribute, replaces only the
+ * rate block and writes it back.  The codec, picture size and GOP mode are
+ * left untouched, so the running channel and its viewers keep working. */
+int rk_video_apply_rc(char channel, const hal_vidconfig *config);
 int rk_group_set_aiisp(hal_aiisp_config *config);
 
 int rk_aiq_switch_scene(const char *main, const char *sub);
@@ -94,6 +104,8 @@ int rk_region_create(char handle, hal_rect rect, short opacity);
 int rk_region_create2(char handle, hal_rect rect, short opacity,
     int module, int device, int channel);
 void rk_region_destroy(char handle);
+/* Vendor order: drop text and box overlays before the VENC channel goes. */
+void rk_region_destroy_all(void);
 int rk_region_setbitmap(int handle, hal_bitmap *bitmap);
 
 /* NN overlay: a single 2BPP region painted by the detector.  Handle 12 stays
@@ -123,6 +135,11 @@ void rk_region_nn_destroy(void);
 int rk_region_ivs_supported(void);
 int rk_region_ivs_create(int width, int height, int layer,
     unsigned int lut0, unsigned int lut1);
+/* Live Region SetAttr resize (vendor detach -> GetAttr -> SetAttr -> attach);
+ * falls back to destroy/create if the vendor call refuses. */
+int rk_region_resize(int handle, int width, int height);
+int rk_region_nn_resize(int width, int height);
+int rk_region_ivs_resize(int width, int height);
 int rk_region_ivs_begin(void **addr, unsigned int *stridePx,
     unsigned int *width, unsigned int *height);
 int rk_region_ivs_commit(void);

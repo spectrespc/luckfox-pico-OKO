@@ -56,6 +56,8 @@ int media_substream_disable(void);
 #define MEDIA_APPLY_OK            0
 #define MEDIA_APPLY_NO_TARGET     1
 #define MEDIA_APPLY_NEEDS_RESTART 2
+#define MEDIA_APPLY_FAILED       -1
+#define MEDIA_APPLY_BAD_SIZE     -2
 
 int media_apply_eptz(void);
 void media_eptz_last(int *chn, int *x, int *y, int *w, int *h, int *rc);
@@ -64,7 +66,20 @@ int media_apply_rotation(void);
 void media_rotate_last(int *enable, int *stream, int *angle);
 int media_apply_aiisp(void);
 int media_apply_iq(const char *main, const char *sub, const char *file);
+/* True between a successful sdk_start() and sdk_stop(); the HTTP server stays
+ * up across the in-process media pseudo-sleep, so live VENC endpoints must
+ * refuse to touch a torn-down pipeline. */
+int media_is_running(void);
 int media_apply_venc_extras(void);
+/* Apply GOP/bitrate/RC mode/FPS on the running main and/or sub channels.
+ * Recreates nothing; requests an IDR after each successful update so the new
+ * parameters and SPS reach the current viewers. */
+int media_apply_venc_rc(void);
+/* Live VPSS/VENC resize for MAIN or SUB: channel, rate/fps, box canvases,
+ * text OSD anchors, mp4 header and the event ring.  Refuses a size above the
+ * VPSS group (MEDIA_APPLY_BAD_SIZE) and returns MEDIA_APPLY_NO_TARGET when the
+ * channel is not running. */
+int media_apply_resolution(int role, unsigned int width, unsigned int height);
 
 int create_channel(char index, short width, short height, char framerate, char jpeg);
 int bind_channel(char index, char framerate, char jpeg);

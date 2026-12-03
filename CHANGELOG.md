@@ -26,6 +26,41 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Добавлено
 
+- **`bench/live_video_check.py`: живая перенастройка VENC без обрыва RTSP.**
+  Одна PyAV-сессия на всё испытание; `--mode rc` меняет bitrate/GOP/RC/FPS
+  через `/api/mp4` и `/api/substream`, `--mode res` — размер при
+  `[venc] resolution_mode: live`; проверяет `applied`, IDR/новую GOP, fps,
+  размеры кадров, отсутствие `execvp`-рестарта по `app_start_ms`, пишет JSON
+  в `output/bench/live`. `api_check.py` получил проверки live-полей,
+  игнорирования отрицательных значений и `400 bad_size`.
+- **`bench/live_video_check.py`: live VENC reconfiguration without an RTSP
+  drop.** One PyAV session spans the whole run; `--mode rc` changes
+  bitrate/GOP/RC/FPS through `/api/mp4` and `/api/substream`, `--mode res`
+  changes the size with `[venc] resolution_mode: live`; it checks `applied`,
+  IDR/new GOP, fps, decoded frame sizes and the absence of an `execvp`
+  restart via `app_start_ms`, and writes JSON to `output/bench/live`.
+  `api_check.py` gained live-field checks, ignored negative values and
+  `400 bad_size`.
+- **`research/venc-live-reconfig`: живая перенастройка VENC.**
+  Новая тема: матрица «параметр → вендорский путь (live/resize/restart) →
+  строки» по `rkipc` (`video.c`), цитаты из Rockit Runtime и VENC
+  troubleshooting (§6.4/§6.7/§8/§9), правило резервировать буфер/канву под
+  максимальное разрешение и наш дифференцированный шаг — IDR после
+  live-смены GOP/bitrate/разрешения (вендор его не запрашивает). В теме
+  исправлен прежний вывод `rgn-mpp-lifecycle`: вендорский live-resize
+  региона существует (`Detach → GetAttr → SetAttr → Attach`, `video.c`
+  2102-2151). Снимков нет, провенанс с sha256 in-tree файлов; в сборку не
+  входит.
+- **`research/venc-live-reconfig`: live VENC reconfiguration.**
+  A new topic: a "parameter → vendor path (live/resize/restart) → lines"
+  matrix for `rkipc` (`video.c`), quotes from the Rockit Runtime and VENC
+  troubleshooting guides (§6.4/§6.7/§8/§9), the rule to reserve the stream
+  buffer/canvas for the maximum resolution, and our differentiated step — an
+  IDR after a live GOP/bitrate/resolution change (the vendor does not request
+  one). The topic corrects the earlier `rgn-mpp-lifecycle` conclusion: the
+  vendor does resize a region live (`Detach → GetAttr → SetAttr → Attach`,
+  `video.c` 2102-2151). No snapshots; provenance lists sha256 of in-tree
+  files; not part of the build.
 - **`research/`: снимок AIGLASS_DEV_ENV (RV1106B/RV1103B IPC SDK V1.0.0).**
   Read-only копии `project/app/aov_sample` (`sample_comm_aov*_rv1106/rv1106b/rv1126`,
   `sample_aov_bind_test`, `sample_aov_npu_test`, `sample_aov_aiisp_iva_venc`,
@@ -455,6 +490,81 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   `usb_on_motion=1` gives a 0.20–0.21 s resume path.
 
 ### Изменено
+
+- **VENC: живое разрешение (`[venc] resolution_mode: live`) + IDR/OSD.**
+  Новый opt-in (по умолчанию `restart`): `width`/`height` в `/api/mp4` и
+  `/api/substream` применяются к работающей паре VPSS→VENC по вендорскому
+  `rk_video_set_resolution()` (unbind → `VENC_SetChnAttr` → VPSS attr →
+  bind) без disable/enable, затем переприменяются rate/FPS, 2BPP-канвы
+  рамок ресайзятся через `RGN_Detach → GetAttr → SetAttr → Attach`
+  (fallback destroy/create), текстовые OSD пере-якорятся, заголовок mp4
+  сбрасывается, event-clip ring — в ожидание нового IDR, IDR отправляется.
+  Ответ `applied:live-resize`; размер выше VPSS-группы — `400 bad_size`.
+  `/api/status` теперь отдаёт `app_start_ms` (pid и kernel
+  `start_ticks` не меняются при `execvp`), чтобы стенд отличал live от
+  перезапуска; в `/api/mp4` добавлено поле `resolution_mode`. Хост-тест
+  карты rate остаётся общим. Стенд 2026-12-03 (TB-rootfs SC230AI, divinus из
+  этого дерева): 200/200 циклов 1920→1280→640→1920 без обрыва сессии и ошибок,
+  100/100 циклов живых GOP/bitrate/RC/FPS; `api_check` 152 проверки, провалы
+  только по отсутствию `zoneinfo` в TB-rootfs. Заголовок mp4 защищён
+  `mp4_mtx` от гонки с live-ресайзом, невалидный `mode` не выдаёт
+  `applied:live`, запись конфига коалесцируется (30 с) и сбрасывается перед
+  `execvp`. KI-083 исправлен: `/api/mp4` для `enable`/`h265`/`profile` и
+  `resolution_mode=restart` идёт через вендорский `rk_video_restart()`
+  (graceful SIGHUP), `[mp4]` поля парсятся и при `enable=false`, а
+  `app_config_save()` сериализован мьютексом. Документация: `endpoints.md`,
+  `README.md`, `FEATURES*`, `TO_DO` §14.2.
+- **VENC: live resolution (`[venc] resolution_mode: live`) + IDR/OSD.**
+  New opt-in (default `restart`): `width`/`height` in `/api/mp4` and
+  `/api/substream` are applied to the running VPSS→VENC pair using the vendor
+  `rk_video_set_resolution()` sequence (unbind → `VENC_SetChnAttr` → VPSS
+  attr → bind) without a disable/enable, then rate/FPS are re-applied, the
+  2BPP box canvases are resized with `RGN_Detach → GetAttr → SetAttr →
+  Attach` (destroy/create fallback), text OSD is re-anchored, the mp4 header
+  is reset, the event-clip ring waits for the new IDR, and an IDR is sent.
+  The response is `applied:live-resize`; a size above the VPSS group is
+  `400 bad_size`. `/api/status` now exposes `app_start_ms` (pid and
+  kernel `start_ticks` survive `execvp`) so the bench can tell a live update
+  from a restart; `/api/mp4` gained `resolution_mode`. The shared rate-map
+  host test stays the same. Bench 2026-12-03 (TB rootfs SC230AI, divinus built
+  from this tree): 200/200 cycles of 1920→1280→640→1920 with no session drop
+  and no failures, 100/100 live GOP/bitrate/RC/FPS cycles; `api_check` 152
+  checks with only the missing-`zoneinfo` failures in the TB rootfs. The mp4
+  header is protected by `mp4_mtx` against the live-resize race, an invalid
+  `mode` no longer reports `applied:live`, and config writes are coalesced
+  (30 s) and flushed before `execvp`. KI-083 is fixed: `/api/mp4` uses the
+  vendor `rk_video_restart()` (graceful SIGHUP) for `enable`/`h265`/`profile`
+  and `resolution_mode=restart`, `[mp4]` fields are parsed while
+  `enable=false`, and `app_config_save()` is serialized by a mutex. Docs:
+  `endpoints.md`, `README.md`, `FEATURES*`, `TO_DO` §14.2.
+- **VENC: живая смена GOP/bitrate/RC-mode/FPS без пересоздания канала.**
+  `/api/mp4` и `/api/substream` разделяют rc-ключи (`fps`, `gop`, `bitrate`,
+  `mode`) и структурные (`width`, `height`, `codec`, `profile`, `enable`):
+  первые идут в `RK_MPI_VENC_GetChnAttr → правка stRcAttr → SetChnAttr`
+  (вендорский recipe `rkipc`, см. `research/venc-live-reconfig`) с IDR после
+  применения, вторые — graceful SIGHUP (и для main, и для sub). Для main это
+  следует вендорскому `rk_video_restart()`: частичный destroy/recreate VENC
+  ломает RGN-привязку (KI-083). Карта `hal_vidconfig → rk_venc_rate` вынесена
+  в `hal/plus/rk_venc_rate.c` и общая с созданием канала; ответы несут
+  `applied:live|restart|false` и `note`; отказ live-записи откатывает
+  на restart, а занятость focus/flash возвращает `applied:false` с
+  откатом in-memory конфига. Хост-тест `tests/venc_rate_test.c`.
+  Документация: `endpoints.md`, `FEATURES.md`, `README.md` пакета.
+- **VENC: live GOP/bitrate/RC-mode/FPS without recreating the channel.**
+  `/api/mp4` and `/api/substream` now separate the RC keys (`fps`, `gop`,
+  `bitrate`, `mode`) from the structural ones (`width`, `height`, `codec`,
+  `profile`, `enable`): the former go through
+  `RK_MPI_VENC_GetChnAttr → mutate stRcAttr → SetChnAttr` (the vendor
+  `rkipc` recipe, see `research/venc-live-reconfig`) followed by an IDR; the
+  latter use a graceful SIGHUP for both main and sub. For main this follows
+  the vendor `rk_video_restart()`: a partial VENC destroy/recreate invalidates
+  the RGN mapping (KI-083). The `hal_vidconfig → rk_venc_rate` mapping lives in
+  `hal/plus/rk_venc_rate.c` and is shared with channel creation; responses
+  carry `applied:live|restart|false` and `note`; a rejected live write
+  falls back to restart, and a running focus/flash job returns
+  `applied:false` with the in-memory config rolled back. Host test:
+  `tests/venc_rate_test.c`. Docs: `endpoints.md`, `FEATURES.md` and the
+  package `README.md`.
 
 - **Vendor proxy cycle: отдельный build-профиль `-AOV-PROXY`.**
   Добавлен `BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI-AOV-PROXY.mk`

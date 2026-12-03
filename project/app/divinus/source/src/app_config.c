@@ -1,6 +1,9 @@
 #include "app_config.h"
 #include "sleep_logic.h"
 
+#include <pthread.h>
+#include <time.h>
+
 const char *appconf_paths[] = {"./divinus.yaml", "/etc/divinus.yaml", NULL};
 
 struct AppConfig app_config;
@@ -124,16 +127,43 @@ void app_config_path(char *out, size_t size) {
     free(buf);
 }
 
+static time_t liveSaveLast;
+static bool liveSaveDirty;
+static pthread_mutex_t saveMtx = PTHREAD_MUTEX_INITIALIZER;
+
 int app_config_save(void) {
     FILE *file;
 
+    /* The HTTP handler may save while the main thread flushes before execvp;
+     * two concurrent app_config_open("w") calls rotate the same file and can
+     * leave a truncated YAML behind. */
+    pthread_mutex_lock(&saveMtx);
     app_config_open(&file, "w");
-    if (!file)
+    if (!file) {
+        pthread_mutex_unlock(&saveMtx);
         HAL_ERROR("app_config", "Can't open config file for writing\n");
+    }
 
     app_config_dump(file);
     fclose(file);
+    liveSaveLast = time(NULL);
+    liveSaveDirty = false;
+    pthread_mutex_unlock(&saveMtx);
     return EXIT_SUCCESS;
+}
+
+/* Live VENC changes can arrive in bursts (a UI slider or the soak test).  Do
+ * not hit the /userdata flash on every step: coalesce for 30 s and flush the
+ * last state before the SIGHUP execvp() restart. */
+int app_config_save_debounced(void) {
+    liveSaveDirty = true;
+    if (!liveSaveLast || time(NULL) - liveSaveLast >= 30)
+        return app_config_save();
+    return EXIT_SUCCESS;
+}
+
+int app_config_flush(void) {
+    return liveSaveDirty ? app_config_save() : EXIT_SUCCESS;
 }
 
 int app_config_replace(const char *data, size_t len) {
@@ -253,6 +283,8 @@ void app_config_dump(FILE *file) {
     fprintf(file, "  min_qp: %d\n  max_qp: %d\n  min_iqp: %d\n  max_iqp: %d\n",
         app_config.venc_min_qp, app_config.venc_max_qp,
         app_config.venc_min_iqp, app_config.venc_max_iqp);
+    fprintf(file, "  resolution_mode: %s\n",
+        app_config.venc_resolution_live ? "live" : "restart");
 
     fprintf(file, "substream:\n");
     fprintf(file, "  enable: %s\n", app_config.substream_enable ? "true" : "false");
@@ -484,6 +516,11 @@ void app_config_dump(FILE *file) {
 }
 
 enum ConfigError app_config_parse(void) {
+    {
+        char path[PATH_MAX];
+        app_config_path(path, sizeof(path));
+        HAL_INFO("config", "Parsing %s\n", path);
+    }
     memset(&app_config, 0, sizeof(struct AppConfig));
 
     app_config.web_port = 8080;
@@ -546,6 +583,7 @@ enum ConfigError app_config_parse(void) {
     app_config.venc_max_qp = 0;
     app_config.venc_min_iqp = 0;
     app_config.venc_max_iqp = 0;
+    app_config.venc_resolution_live = false;
 
     app_config.substream_enable = false;
     app_config.substream_codecH265 = true;
@@ -977,6 +1015,12 @@ enum ConfigError app_config_parse(void) {
     }
     parse_bool(&ini, "venc", "svc", &app_config.venc_svc);
     parse_bool(&ini, "venc", "motion_deblur", &app_config.venc_motion_deblur);
+    {
+        char val[16] = {0};
+        if (parse_param_value_n(&ini, "venc", "resolution_mode", val,
+                sizeof(val)) == CONFIG_OK)
+            app_config.venc_resolution_live = EQUALS_CASE(val, "live");
+    }
 
     parse_bool(&ini, "substream", "enable", &app_config.substream_enable);
     if (app_config.substream_enable) {
@@ -1314,7 +1358,10 @@ enum ConfigError app_config_parse(void) {
     }
 
     parse_bool(&ini, "mp4", "enable", &app_config.mp4_enable);
-    if (app_config.mp4_enable) {
+    /* Parse the stream settings even while disabled: otherwise a
+     * disable/restart/enable cycle loses width/height and re-enabling the
+     * main stream fails with a zero-sized channel. */
+    {
         {
             const char *possible_values[] = {"H.264", "H.265", "H264", "H265", "AVC", "HEVC"};
             const int count = sizeof(possible_values) / sizeof(const char *);

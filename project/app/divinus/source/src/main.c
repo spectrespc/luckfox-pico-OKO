@@ -31,9 +31,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 rtsp_handle rtspHandle;
+/* Monotonic milliseconds taken at process start.  Unlike the pid or the
+ * kernel start_ticks this changes across the SIGHUP execvp() restart, so the
+ * bench can tell a live VENC update from an application restart. */
+unsigned long long app_start_ms;
 volatile char graceful = 0, keepRunning = 1;
 /* Set by handle_exit().  A signal may arrive while the AP is in mem: the
  * in-process resume branches must not turn it into "keep running" again. */
@@ -254,6 +259,12 @@ static void services_stop(int keepPipeline, int keepNetwork, int keepServer) {
 
 int main(int argc, char *argv[]) {
     boot_mark("main");
+    {
+        struct timespec now;
+        if (!clock_gettime(CLOCK_MONOTONIC, &now))
+            app_start_ms = (unsigned long long)now.tv_sec * 1000
+                + (unsigned long long)now.tv_nsec / 1000000;
+    }
 
     {
         struct sigaction sa;
@@ -576,6 +587,8 @@ int main(int argc, char *argv[]) {
             HAL_INFO("main", "restart: %d descriptor(s) closed on exec\n",
                 marked);
         }
+        /* Persist a coalesced live VENC change before the image changes. */
+        app_config_flush();
         /* Keep the kernel/daemon network across the exec; the new image
          * re-creates the HTTP server and watchdog (see services_start). */
         setenv("OKO_EXEC_KEEP_NETWORK", "1", 1);

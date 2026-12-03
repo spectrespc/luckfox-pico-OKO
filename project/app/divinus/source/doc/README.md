@@ -23,6 +23,8 @@ Target: Luckfox Pico Pro Max (RV1106, Buildroot, SC230AI, `librkaiq` from the
 | 13 | STM8 focus motor (I2C `0x60`) | implemented, verified on the bench | `focus_motor.c`, `stm8-motor/` |
 | 14 | Controller firmware upload | implemented, STM8 verified; STM32 real flash not tested | `flash.c`, `/api/flash`, `oko-flash` |
 | 15 | Controller version cache | implemented, verified | `firmware_status.c`, `/api/firmware` |
+| 16 | Live GOP/bitrate/RC/FPS | implemented, live path exercised (20-cycle soak) | `rk_venc_rate.c`, `rk_hal.c`, `media.c` |
+| 17 | Live resolution | implemented, opt-in `[venc] resolution_mode: live` | `rk_hal.c` (`rk_channel_resize`), `media.c`, `server.c` |
 | 16 | NPU load on the OSD CPU line | implemented, verified | `oko-osd`, `/tmp/osd-sys.txt` |
 
 Blocked features return `{"error":"blocked","reason":...,"hint":...}` from the
@@ -90,6 +92,9 @@ already running is refused; disable MJPEG first.
 * Rotation: `POST /api/rotate?enable=true&angle=90` (VENC path).
 * Encoder extras: `POST /api/venc?svc=true&motion_deblur=true&min_qp=20&max_qp=40`.
 * Sub stream: `POST /api/substream?enable=true&width=640&height=360&fps=10`.
+* Live encoder: `POST /api/mp4?bitrate=2048&gop=30`, `POST /api/mp4?fps=15`;
+  with `[venc] resolution_mode: live` also `POST /api/mp4?width=1280&height=720`.
+  The response carries `applied:live|live-resize|restart|false`.
 * AIISP: `POST /api/aiisp?enable=on` (board config must export
   `RK_AIISP_MODEL=rkmodel_1080_1920.aiisp`).
 * IVS: `POST /api/ivs?enable=true&mode=md`; events and actions are configured
