@@ -1303,7 +1303,22 @@
   MIPI-шторм KI-072 на этом пути не измерялся. Следующий прогон:
   `bench/run.sh isp3a_check.py --seconds 15 --with-mcu` после прошивки
   idblock с `oko-isp3a-sc230ai-ADC`; при SFC/UBI — power cycle, затем
-  `sd_off=1`. Статус: **исследование (2026-12-04)**, в `main` не мержится.
+  `sd_off=1`. DUT переведён на `rootfs-main-busybox.img` (main busybox
+  906 КиБ + sshd): SSH 22 и `/api/status` 200, `[sleep] enable` в
+  `/userdata/divinus.yaml` выключен для стабильного потока.
+  Статус: **исследование (2026-12-04)**, в `main` не мержится.
+
+- **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
+  free-space fixup.**
+  `rootfs.img` 40 МБ собирается `mkfs.ubifs -F` с размером ФС на весь
+  раздел 167 МБ; при первом монтировании UBIFS «fixing up free space»
+  пишет ~155 МБ и загрузка не доходит до init более 20 минут (проверено
+  2026-12-05). Обход: `output/image/rootfs-main-busybox.img` собран
+  `mkfs.ubifs` **без** `-F` (`-c 640`, main-busybox + sshd + `S21appinit`)
+  и записан через U-Boot `tftp`/`mtd write`; плата грузится, SSH 22 и
+  `/api/status` 200. Для сборки: убрать `-F` из `mkfs_ubi.sh` или задавать
+  `-c` по размеру образа, а не раздела. Статус: **открыто (обход применён
+  на стенде)**.
 
 ## English
 
@@ -1364,7 +1379,22 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   KI-072 MIPI storm was not measured on this path.  Next run:
   `bench/run.sh isp3a_check.py --seconds 15 --with-mcu` after flashing the
   `oko-isp3a-sc230ai-ADC` idblock; on SFC/UBI errors do a power cycle, then
-  `sd_off=1`.  Status: **research (2026-12-04)**, never merged into `main`.
+  `sd_off=1`.  The DUT now runs `rootfs-main-busybox.img` (main busybox
+  906 KiB + sshd): SSH 22 and `/api/status` 200, and `[sleep] enable` in
+  `/userdata/divinus.yaml` is off for a stable stream.  Status:
+  **research (2026-12-04)**, never merged into `main`.
+
+- **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
+  free-space fixup.**
+  The 40 MB `rootfs.img` is made by `mkfs.ubifs -F` with the FS sized to the
+  whole 167 MB partition; on the first mount UBIFS "fixing up free space"
+  writes ~155 MB and the boot does not reach init for over 20 minutes
+  (measured 2026-12-05). Workaround: `output/image/rootfs-main-busybox.img`
+  is built with `mkfs.ubifs` **without** `-F` (`-c 640`, main busybox +
+  sshd + `S21appinit`) and written through U-Boot `tftp`/`mtd write`; the
+  board boots, SSH 22 and `/api/status` 200. A build fix is to drop `-F` in
+  `mkfs_ubi.sh` or set `-c` from the image size, not the partition. Status:
+  **open (workaround applied on the bench)**.
 
 ### Functional limitations
 

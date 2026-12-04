@@ -873,7 +873,10 @@ oko-isp3a-sc230ai-ADC` — успешно, `rtthread.bin` 56 256 Б (окно 24
 `output/image/update-isp3a.img` (ядро `5.10.160 #35`, новые модули и
 divinus) прошит через Maskrom; старый `update-aov.img` сохранён как
 recovery. DUT грузится, `keep_media_suspend` и `aov_alwayson_nomcu` в
-sysfs, divinus отдаёт `/api/status` 200 и поток идёт. R1 доведён до
+sysfs, divinus отдаёт `/api/status` 200 и поток идёт. После KI-085 стенд
+переведён на `rootfs-main-busybox.img` (main busybox 906 КиБ + sshd +
+`S21appinit`, собран без `-F`), SSH 22 и API 200, `[sleep] enable` в
+`/userdata/divinus.yaml` выключен; `update-isp3a2.img` — recovery. R1 доведён до
 `rv1106 alwayson enter` и `-ao-nomcu-wfi-` (AP-only WFI без A2B), но
 RTC-watchdog не разбудил AP: после 10-секундного окна порты остались
 закрыты, понадобился power cycle. RTC-only no-MCU вариант для сна
