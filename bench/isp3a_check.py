@@ -56,6 +56,7 @@ REG_BAY3D_HIDIF = 0xFFA02CBC   # ISP3X_BAY3D_HIDIF_STAT0
 KEEP_MEDIA = "/sys/devices/platform/rockchip-suspend/keep_media_suspend"
 AOV_MODE = "/sys/devices/platform/rockchip-suspend/aov_mode"
 AOV_STATE = "/sys/devices/platform/rockchip-suspend/aov_state"
+AOV_NOMCU = "/sys/devices/platform/rockchip-suspend/aov_alwayson_nomcu"
 SUSPEND_TIME = "/sys/kernel/wakeup_reasons/last_suspend_time"
 
 HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
@@ -145,6 +146,7 @@ PROBE_CMD = (
     "printf 'UPTIME:%s\\n' \"$(cut -d' ' -f1 /proc/uptime)\";"
     "printf 'DIVINUS:%s\\n' \"$(for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = divinus ] && basename $p && break; done)\";"
     "printf 'AOVSTATE:%s\\n' \"$(cat " + AOV_STATE + " 2>/dev/null)\";"
+    "printf 'NOMCU:%s\\n' \"$(cat " + AOV_NOMCU + " 2>/dev/null)\";"
     "printf 'KEEPMEDIA:%s\\n' \"$(cat " + KEEP_MEDIA + " 2>/dev/null)\""
 )
 
@@ -208,6 +210,11 @@ def parse_probe(text):
                 out["keep_media"] = int(value)
             except ValueError:
                 out["keep_media"] = None
+        elif key == "NOMCU":
+            try:
+                out["nomcu"] = int(value)
+            except ValueError:
+                out["nomcu"] = None
     return out
 
 
@@ -388,6 +395,7 @@ def run_cycle(client, args, index):
         "aov_state_pre": pre.get("aov_state"),
         "aov_state_post": post.get("aov_state"),
         "keep_media": post.get("keep_media"),
+        "nomcu": post.get("nomcu"),
         "divinus_pid": post.get("divinus_pid"),
         "pre": pre,
         "post": post,
@@ -449,6 +457,9 @@ def main():
                         help="do not restore the original [sleep] config")
     parser.add_argument("--no-keep-media", action="store_true",
                         help="A/B: leave keep_media_suspend=0 (expect FAIL)")
+    parser.add_argument("--with-mcu", action="store_true",
+                        help="use the A2B handshake instead of the RTC-only "
+                             "no-MCU R1 bring-up (default: RTC-only)")
     args = parser.parse_args()
 
     HOST = args.host
@@ -458,11 +469,15 @@ def main():
     client = connect()
     original = sleep_config()
     original_keep = None
+    original_nomcu = None
     try:
         keep = ssh_exec(client, "cat %s" % KEEP_MEDIA).strip()
         original_keep = keep
         if not args.no_keep_media:
             ssh_exec(client, "echo 1 > %s" % KEEP_MEDIA)
+        if not args.with_mcu:
+            original_nomcu = ssh_exec(client, "cat %s" % AOV_NOMCU).strip()
+            ssh_exec(client, "echo 1 > %s" % AOV_NOMCU)
         mode = ssh_exec(client, "cat %s" % AOV_MODE).strip()
         if mode != "alwayson":
             raise RuntimeError("aov_mode=%r; the image lacks the alwayson path"
@@ -481,6 +496,8 @@ def main():
             "heartbeat": "true",
             "heartbeat_interval_s": str(int(round(args.seconds))),
         }
+        if not args.with_mcu:
+            values["aov_mcu"] = "false"
         status, dec = post_sleep(values)
         if status != 200:
             raise RuntimeError("sleep settings refused: HTTP %s %s"
@@ -504,6 +521,12 @@ def main():
                 )
             )
     finally:
+        if original_nomcu is not None:
+            value = original_nomcu if original_nomcu in ("0", "1") else "0"
+            try:
+                ssh_exec(client, "echo %s > %s" % (value, AOV_NOMCU))
+            except Exception:  # noqa: BLE001
+                pass
         if original_keep is not None:
             value = original_keep if original_keep in ("0", "1") else "0"
             try:

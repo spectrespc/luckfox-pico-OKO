@@ -846,10 +846,12 @@ AP гасить железо в DPM, чтобы SC230AI→DPHY→CSI2→rkcif→
 в `rkisp_pm_prepare` и обратный путь в `rkisp_pm_complete`; весь
 `rkcif_sleep_suspend/resume` и VICAP `rkcif_disable_sys_clk()`;
 `__sc230ai_power_off/on`; `clk_unprepare()` для amp-shared i2c4. Флаг по
-умолчанию 0 — продуктовая ветка сна не меняется. Сборка:
-`./build.sh kernel` и `./build.sh driver` проходят, `keep_media_suspend`
-есть в DTB и в built-in `vmlinux`; rkisp/rkcif/sc230ai-модули ссылаются на
-экспортированный символ.
+умолчанию 0 — продуктовая ветка сна не меняется. Для R1 без MCU добавлены
+DT `oko,aov-alwayson-nomcu` и sysfs `aov_alwayson_nomcu`: при флаге
+alwayson-путь не поднимает HPMCU и не ждёт A2B READY/EXIT, а стоит в WFI
+до RTC-watchdog. Сборка: `./build.sh kernel` и `./build.sh driver` проходят,
+`keep_media_suspend` есть в DTB и в built-in `vmlinux`;
+rkisp/rkcif/sc230ai-модули ссылаются на экспортированный символ.
 
 **R2 (MCU).** Новая борда `oko-isp3a-sc230ai-ADC` (клон
 `oko-alwayson-sc230ai-ADC`), Kconfig `RT_USING_RK_ISP3A_READONLY`, loop
@@ -872,9 +874,10 @@ TB-образом (ядро `5.10.160 #30` от 2026-11-28, `root=/dev/rd0`,
 erofs/DAX, только telnet, без SSH) и не содержит `keep_media_suspend`;
 прогон R1–R4 требует полной прошивки продукта (`idblock,boot,oem,rootfs`
 плюс env) и не запускался. Поэтому H1–H3 остаются **не подтверждены**:
-`bench/isp3a_check.py` готов, `devmem`-чтения на текущем образе работают
-(`ISP3X_ISP_FRAME_COUNT`/`3A_RIS`/BAY3D читаются), но рост кадров и
-статистики во сне не измерялся. Стоп-правила плана в силе: поток встал
+`bench/isp3a_check.py` готов (по умолчанию R1 идёт через
+`aov_alwayson_nomcu=1`, `--with-mcu` — через A2B), `devmem`-чтения на
+текущем образе работают (`ISP3X_ISP_FRAME_COUNT`/`3A_RIS`/BAY3D читаются),
+но рост кадров и статистики во сне не измерялся. Стоп-правила плана в силе: поток встал
 после N кадров → вариант «MI WR off»; два неудачных подхода → закрытие
 ветки с рефутацией; сон-полка >150 мА → NO-GO по энергетике.
 

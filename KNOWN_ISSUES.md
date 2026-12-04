@@ -1285,7 +1285,8 @@
 - KI-083. Живой `enable`/структурная смена main-канала через частичный `disable/enable` на TB-rootfs оставлял OSD-регионы и поток невалидными (`runtimeSetBitmap`/`runtimeGetCanvasInfo` → `0xfffffffe`, `/live/0` без кадров). Закрыто (2026-12-03): `/api/mp4` для `enable`, `h265`, `profile` и `resolution_mode=restart` больше не делает частичный destroy/recreate, а следует вендорскому `rk_video_restart()` — graceful SIGHUP; заодно `[mp4]` поля парсятся и при `enable=false` (иначе повторное включение теряло width/height), а `app_config_save()` сериализован мьютексом. Проверено на `192.168.52.33`: `enable=false → true`, `h265=false → true`, `/live/0` HEVC 1920×1080 и OSD без `0xfffffffe`.
 - **KI-084. keep-media ISP3A: код собран, стендовая проверка не выполнена.**
   Ветка `research/aov-isp3a-keepmedia` добавляет DT/sysfs-флаг
-  `oko,keep-media-suspend`/`keep_media_suspend` и гейты rkisp/rkcif/sc230ai/
+  `oko,keep-media-suspend`/`keep_media_suspend`, `oko,aov-alwayson-nomcu`/
+  `aov_alwayson_nomcu` (R1 без A2B) и гейты rkisp/rkcif/sc230ai/
   i2c-rk3x, read-only MCU-борд `oko-isp3a-sc230ai-ADC` и
   `bench/isp3a_check.py`. `./build.sh kernel`, `./build.sh driver` и
   `tools/native/build_hpmcu.sh oko-isp3a-sc230ai-ADC` проходят
@@ -1340,7 +1341,8 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
 
 - **KI-084. keep-media ISP3A: the code builds, the bench run is not done.**
   Branch `research/aov-isp3a-keepmedia` adds the DT/sysfs
-  `oko,keep-media-suspend`/`keep_media_suspend` switch with the
+  `oko,keep-media-suspend`/`keep_media_suspend` switch, the
+  `oko,aov-alwayson-nomcu`/`aov_alwayson_nomcu` RTC-only R1 bring-up and the
   rkisp/rkcif/sc230ai/i2c-rk3x gates, the read-only MCU board
   `oko-isp3a-sc230ai-ADC` and `bench/isp3a_check.py`. `./build.sh kernel`,
   `./build.sh driver` and `tools/native/build_hpmcu.sh

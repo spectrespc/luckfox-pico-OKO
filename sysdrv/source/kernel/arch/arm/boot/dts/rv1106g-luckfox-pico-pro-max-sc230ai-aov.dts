@@ -76,6 +76,10 @@
 	 * teardown is skipped so the HPMCU can read the 3A registers.  Off
 	 * by default; the product path is unchanged. */
 	oko,keep-media-suspend;
+	/* Research R1 bring-up: allow aov_alwayson_nomcu=1 to skip the A2B
+	 * handshake and wake only on the RTC watchdog, so keep-media can be
+	 * verified before the read-only MCU image is in the idblock. */
+	oko,aov-alwayson-nomcu;
 };
 /*
  * Vendor AOV reference (rv1106g-evb2-v12-aov-spi-nor.dts) keeps the CIF pipe

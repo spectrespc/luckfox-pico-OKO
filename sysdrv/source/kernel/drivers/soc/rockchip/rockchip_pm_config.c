@@ -145,10 +145,13 @@ EXPORT_SYMBOL_GPL(oko_aov_timeout_streak);
  */
 bool oko_aov_alwayson;
 EXPORT_SYMBOL_GPL(oko_aov_alwayson);
+bool oko_aov_alwayson_nomcu;
+EXPORT_SYMBOL_GPL(oko_aov_alwayson_nomcu);
 u32 oko_aov_mcu_heartbeat_s;
 EXPORT_SYMBOL_GPL(oko_aov_mcu_heartbeat_s);
 static bool oko_aov_supported;
 static bool oko_aov_alwayson_supported;
+static bool oko_aov_alwayson_nomcu_supported;
 
 /*
  * The MCU bumps wakeup_param.mcu_run_count in the shared meta on every
@@ -233,6 +236,37 @@ static ssize_t aov_mode_store(struct device *dev,
 	return -EINVAL;
 }
 static DEVICE_ATTR_RW(aov_mode);
+
+/*
+ * R1 bring-up: with alwayson + this flag the kernel skips the A2B handshake
+ * and wakes only on the RTC watchdog, so the keep-media media gate can be
+ * verified before the read-only MCU image is in the idblock.  Only boards
+ * that declare oko,aov-alwayson-nomcu expose the attribute.
+ */
+static ssize_t aov_alwayson_nomcu_show(struct device *dev,
+				       struct device_attribute *attr,
+				       char *buf)
+{
+	return sprintf(buf, "%d\n",
+		       READ_ONCE(oko_aov_alwayson_nomcu) ? 1 : 0);
+}
+
+static ssize_t aov_alwayson_nomcu_store(struct device *dev,
+					struct device_attribute *attr,
+					const char *buf, size_t count)
+{
+	bool value;
+
+	if (kstrtobool(buf, &value))
+		return -EINVAL;
+	if (value && !oko_aov_alwayson_nomcu_supported)
+		return -EOPNOTSUPP;
+
+	WRITE_ONCE(oko_aov_alwayson_nomcu, value);
+
+	return count;
+}
+static DEVICE_ATTR_RW(aov_alwayson_nomcu);
 
 /*
  * RTC watchdog for the pseudo-sleep: 0 disables it, otherwise the AP wakes
@@ -802,6 +836,12 @@ static int pm_config_probe(struct platform_device *pdev)
 		of_property_read_bool(pdev->dev.of_node, "oko,aov-alwayson");
 	if (!oko_aov_alwayson_supported)
 		dev_info(&pdev->dev, "AOV alwayson is not declared; aov_mode is proxy-only\n");
+	oko_aov_alwayson_nomcu_supported =
+		of_property_read_bool(pdev->dev.of_node,
+				      "oko,aov-alwayson-nomcu");
+	if (oko_aov_alwayson_nomcu_supported &&
+	    device_create_file(&pdev->dev, &dev_attr_aov_alwayson_nomcu))
+		dev_warn(&pdev->dev, "cannot create aov_alwayson_nomcu\n");
 	if (device_create_file(&pdev->dev, &dev_attr_aov_wakeproxy) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_mode) ||
 	    device_create_file(&pdev->dev, &dev_attr_aov_mcu_heartbeat_s) ||

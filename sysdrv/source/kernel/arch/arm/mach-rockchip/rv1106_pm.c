@@ -778,6 +778,22 @@ static int rv1106_suspend_enter_alwayson(void)
 	 * has parked again.  Fine-grained gating is a later power optimisation.
 	 */
 	clock_suspend();
+
+	/*
+	 * R1 bring-up without the MCU: no A2B handshake at all.  The media
+	 * drivers already skipped their teardown (keep_media_suspend), the
+	 * RTC watchdog programmed by divinus ends WFI, and the all-on clock
+	 * state is kept exactly like the MCU branch.
+	 */
+	if (READ_ONCE(oko_aov_alwayson_nomcu)) {
+		rkpm_printstr("-ao-nomcu-wfi-\n");
+		cpu_do_idle();
+		rkpm_printstr("-ao-nomcu-wake-\n");
+		oko_aov_set_state(OKO_AOV_ALWAYSON_HEARTBEAT);
+		rkpm_printstr("-ao-keep-clocks-\n");
+		return 0;
+	}
+
 	first_arm = !hpmcu_alwayson_armed;
 	hpmcu_start_alwayson();
 	gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
@@ -924,7 +940,9 @@ static int rv1106_suspend_enter_alwayson(void)
 static bool rv1106_alwayson_active(void)
 {
 	return IS_ENABLED(CONFIG_RV1106_HPMCU_FAST_WAKEUP) &&
-	       READ_ONCE(oko_aov_enabled) && READ_ONCE(oko_aov_alwayson);
+	       READ_ONCE(oko_aov_alwayson) &&
+	       (READ_ONCE(oko_aov_alwayson_nomcu) ||
+		READ_ONCE(oko_aov_enabled));
 }
 
 static void clock_suspend(void)

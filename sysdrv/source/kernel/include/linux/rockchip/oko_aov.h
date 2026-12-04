@@ -50,6 +50,12 @@ extern u32 oko_aov_timeout_streak;
  */
 extern bool oko_aov_alwayson;
 extern u32 oko_aov_mcu_heartbeat_s;
+/*
+ * R1 bring-up without the MCU: skip the A2B handshake and wake only on the
+ * RTC watchdog, so the keep-media kernel gate can be tested alone.  The DT
+ * property oko,aov-alwayson-nomcu advertises it; sysfs toggles the flag.
+ */
+extern bool oko_aov_alwayson_nomcu;
 
 static inline void oko_aov_set_state(enum oko_aov_state state)
 {
@@ -67,6 +73,7 @@ static u32 oko_aov_heartbeat_wakes __maybe_unused;
 static u32 oko_aov_quiet_wakes __maybe_unused;
 static u32 oko_aov_timeout_streak __maybe_unused;
 static bool oko_aov_alwayson __maybe_unused;
+static bool oko_aov_alwayson_nomcu __maybe_unused;
 static u32 oko_aov_mcu_heartbeat_s __maybe_unused;
 
 static inline void oko_aov_set_state(enum oko_aov_state state)

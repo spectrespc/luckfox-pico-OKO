@@ -31,7 +31,9 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   `keep_media_suspend` управляют общим флагом `oko_keep_media_suspend`;
   при включённом флаге rkisp/rkcif/sc230ai/i2c-rk3x пропускают
   system-sleep teardown, чтобы конвейер SC230AI→CSI2→rkcif→rkisp оставался
-  живым в alwayson pseudo-suspend. Добавлены MCU-борд
+  живым в alwayson pseudo-suspend. Для R1 без MCU добавлены DT
+  `oko,aov-alwayson-nomcu` и sysfs `aov_alwayson_nomcu`: handshake A2B
+  пропускается, AP будит только RTC-watchdog. Добавлены MCU-борд
   `oko-isp3a-sc230ai-ADC`, Kconfig `RT_USING_RK_ISP3A_READONLY` и loop
   `applications/battery-ipc/isp3a_readonly.c`: только чтения регистров ISP
   (`0xffa005d4`, RAWAE, AWB, BAY3D), без `start_stream`, i2c и
@@ -54,7 +56,9 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   `keep_media_suspend` drive the shared `oko_keep_media_suspend` flag; when
   set, rkisp/rkcif/sc230ai/i2c-rk3x skip their system-sleep teardown so the
   SC230AI→CSI2→rkcif→rkisp pipeline keeps running during the alwayson
-  pseudo-suspend. Adds the `oko-isp3a-sc230ai-ADC` MCU board, the
+  pseudo-suspend.  For R1 without the MCU, the DT
+  `oko,aov-alwayson-nomcu` and the sysfs `aov_alwayson_nomcu` skip the A2B
+  handshake and let the RTC watchdog do the wake. Adds the `oko-isp3a-sc230ai-ADC` MCU board, the
   `RT_USING_RK_ISP3A_READONLY` Kconfig and the
   `applications/battery-ipc/isp3a_readonly.c` loop: register reads only
   (`0xffa005d4`, RAWAE, AWB, BAY3D), no `start_stream`, no i2c and no
