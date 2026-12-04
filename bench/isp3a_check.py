@@ -125,30 +125,38 @@ def port_open(port, timeout=0.4):
 
 
 def reachable():
-    return port_open(80, 0.4) or port_open(22, 0.4)
+    # The product image has no sshd; telnetd (23) and the API (80) are the
+    # shell/streamer surfaces.  Either one answering means the AP is awake.
+    return port_open(23, 0.4) or port_open(80, 0.4) or port_open(22, 0.4)
 
 
 # ---------------------------------------------------------------------------
 # SSH probe
 
 
-PROBE_CMD = (
-    "printf 'FRAME:%s\\n' \"$(devmem " + str(FRAME_COUNT) + " 32 2>/dev/null)\";"
-    "printf 'RIS:%s\\n' \"$(devmem " + str(REG_3A_RIS) + " 32 2>/dev/null)\";"
-    "printf 'LODIF:%s\\n' \"$(devmem " + str(REG_BAY3D_LODIF) + " 32 2>/dev/null)\";"
-    "printf 'HIDIF:%s\\n' \"$(devmem " + str(REG_BAY3D_HIDIF) + " 32 2>/dev/null)\";"
-    "printf 'SUSPEND:%s\\n' \"$(cat " + SUSPEND_TIME + " 2>/dev/null)\";"
-    "printf 'STAT:%s\\n' \"$(head -1 /proc/stat)\";"
-    "printf 'MIPI:%s\\n' \"$(dmesg | grep -c 'mipi-csi2-hw ERR')\";"
-    "printf 'FSFE:%s\\n' \"$(dmesg | grep -c 'fs/fe mis')\";"
-    "printf 'SFC:%s\\n' \"$(dmesg | grep -cE 'rockchip-sfc.*(timeout|failed)')\";"
-    "printf 'UBIERR:%s\\n' \"$(dmesg | grep -c 'ubi_io_.*error')\";"
-    "printf 'UPTIME:%s\\n' \"$(cut -d' ' -f1 /proc/uptime)\";"
-    "printf 'DIVINUS:%s\\n' \"$(for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = divinus ] && basename $p && break; done)\";"
-    "printf 'AOVSTATE:%s\\n' \"$(cat " + AOV_STATE + " 2>/dev/null)\";"
-    "printf 'NOMCU:%s\\n' \"$(cat " + AOV_NOMCU + " 2>/dev/null)\";"
-    "printf 'KEEPMEDIA:%s\\n' \"$(cat " + KEEP_MEDIA + " 2>/dev/null)\""
-)
+PROBE_CMDS = [
+    (
+        "printf 'FRAME:%s\\n' \"$(devmem " + ("0x%x" % FRAME_COUNT) + " 32 2>/dev/null)\";"
+        "printf 'RIS:%s\\n' \"$(devmem " + ("0x%x" % REG_3A_RIS) + " 32 2>/dev/null)\";"
+        "printf 'LODIF:%s\\n' \"$(devmem " + ("0x%x" % REG_BAY3D_LODIF) + " 32 2>/dev/null)\";"
+        "printf 'HIDIF:%s\\n' \"$(devmem " + ("0x%x" % REG_BAY3D_HIDIF) + " 32 2>/dev/null)\";"
+        "printf 'SUSPEND:%s\\n' \"$(cat " + SUSPEND_TIME + " 2>/dev/null)\";"
+        "printf 'STAT:%s\\n' \"$(head -1 /proc/stat)\";"
+        "printf 'UPTIME:%s\\n' \"$(cut -d' ' -f1 /proc/uptime)\""
+    ),
+    (
+        "printf 'MIPI:%s\\n' \"$(dmesg | grep -c 'mipi-csi2-hw ERR')\";"
+        "printf 'FSFE:%s\\n' \"$(dmesg | grep -c 'fs/fe mis')\";"
+        "printf 'SFC:%s\\n' \"$(dmesg | grep -cE 'rockchip-sfc.*(timeout|failed)')\";"
+        "printf 'UBIERR:%s\\n' \"$(dmesg | grep -c 'ubi_io_.*error')\";"
+        "printf 'DIVINUS:%s\\n' \"$(for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = divinus ] && basename $p && break; done)\""
+    ),
+    (
+        "printf 'AOVSTATE:%s\\n' \"$(cat " + AOV_STATE + " 2>/dev/null)\";"
+        "printf 'NOMCU:%s\\n' \"$(cat " + AOV_NOMCU + " 2>/dev/null)\";"
+        "printf 'KEEPMEDIA:%s\\n' \"$(cat " + KEEP_MEDIA + " 2>/dev/null)\""
+    ),
+]
 
 
 def parse_hex(value):
@@ -218,36 +226,151 @@ def parse_probe(text):
     return out
 
 
-def ssh_exec(client, command, timeout=15.0):
-    _stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
-    text = stdout.read().decode(errors="replace")
-    err = stderr.read().decode(errors="replace")
-    code = stdout.channel.recv_exit_status()
-    if code != 0:
-        raise RuntimeError((err or "ssh exit %d" % code).strip())
-    return text
+class SshSession:
+    """One SSH connection; the caller closes it after a probe."""
+
+    def __init__(self):
+        try:
+            import paramiko
+        except ImportError as err:
+            raise RuntimeError("paramiko is not installed (bench/setup.sh)") from err
+        self.client = paramiko.SSHClient()
+        self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        self.client.connect(
+            HOST,
+            username=SSH_USER,
+            password=SSH_PASSWORD,
+            timeout=8,
+            banner_timeout=10,
+            auth_timeout=10,
+        )
+
+    def run(self, command, timeout=15.0):
+        _stdin, stdout, stderr = self.client.exec_command(command, timeout=timeout)
+        text = stdout.read().decode(errors="replace")
+        err = stderr.read().decode(errors="replace")
+        code = stdout.channel.recv_exit_status()
+        if code != 0:
+            raise RuntimeError((err or "ssh exit %d" % code).strip())
+        return text
+
+    def close(self):
+        try:
+            self.client.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
-def ssh_probe(client):
-    return parse_probe(ssh_exec(client, PROBE_CMD))
+class TelnetSession:
+    """Login shell on the DUT telnetd (the product image has no sshd).
+
+    Commands are terminated with a unique marker so the call returns as soon
+    as the shell is done, even while the kernel console is noisy.  The
+    session is intentionally short-lived: a suspend kills the telnetd
+    connection, so every probe reconnects.
+    """
+
+    def __init__(self, timeout=0.2):
+        import uart
+
+        self.port = uart.open_uart("telnet://%s:23" % HOST, timeout=timeout)
+        self._login()
+
+    def _wait_for(self, token, seconds):
+        deadline = time.time() + seconds
+        buf = b""
+        while time.time() < deadline:
+            data = self.port.read(4096)
+            if data:
+                buf += data
+                if token in buf:
+                    break
+            else:
+                time.sleep(0.05)
+        return buf
+
+    def _login(self):
+        self.port.reset_input_buffer()
+        self.port.write(b"\r\n")
+        buf = self._wait_for(b"login:", 4)
+        if b"login:" in buf:
+            self.port.write(b"root\r")
+            self._wait_for(b"Password:", 5)
+            self.port.write(SSH_PASSWORD.encode() + b"\r")
+            buf = self._wait_for(b"#", 10)
+        elif b"#" not in buf:
+            buf = self._wait_for(b"#", 5)
+        if b"#" not in buf:
+            raise RuntimeError("telnet login failed: %r"
+                               % buf[-200:].decode(errors="replace"))
+
+    def run(self, command, timeout=15.0):
+        seq = int(time.time() * 1000) % 1000000
+        begin = "OKO_B_%d" % seq
+        end = "OKO_E_%d" % seq
+        wrapped = ("printf '%s\\n' %s; %s; printf '%s\\n' %s"
+                   % (begin, begin, command, end, end))
+        self.port.write((wrapped + "\r\n").encode())
+        deadline = time.time() + timeout
+        buf = b""
+        while time.time() < deadline:
+            data = self.port.read(4096)
+            if data:
+                buf += data
+                text = buf.decode(errors="replace").replace("\r", "")
+                if any(line.strip() == end for line in text.splitlines()):
+                    break
+            else:
+                time.sleep(0.05)
+        text = buf.decode(errors="replace").replace("\r", "")
+        lines = text.splitlines()
+        out = []
+        inside = False
+        for line in lines:
+            if line.strip() == begin:
+                inside = True
+                continue
+            if line.strip() == end:
+                break
+            if inside:
+                out.append(line)
+        return "\n".join(out)
+
+    def close(self):
+        try:
+            self.port.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
-def connect():
+def open_session(transport):
+    return SshSession() if transport == "ssh" else TelnetSession()
+
+
+def run_once(transport, command, timeout=15.0):
+    session = open_session(transport)
     try:
-        import paramiko
-    except ImportError as err:
-        raise RuntimeError("paramiko is not installed (bench/setup.sh)") from err
-    client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(
-        HOST,
-        username=SSH_USER,
-        password=SSH_PASSWORD,
-        timeout=8,
-        banner_timeout=10,
-        auth_timeout=10,
-    )
-    return client
+        return session.run(command, timeout=timeout)
+    finally:
+        session.close()
+
+
+def probe_once(transport, timeout=20.0):
+    out = {}
+    for command in PROBE_CMDS:
+        out.update(parse_probe(run_once(transport, command, timeout=timeout)))
+    return out
+
+
+def wait_probe(transport, timeout=120.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            probe_once(transport)
+            return True
+        except Exception:  # noqa: BLE001
+            time.sleep(1.0)
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -274,13 +397,18 @@ def cpu_idle(probe):
 
 def wait_down(timeout):
     deadline = time.monotonic() + timeout
+    down_since = None
     while time.monotonic() < deadline:
         if not reachable():
-            # Two samples: the PHY link flaps during a restart.
-            time.sleep(0.3)
-            if not reachable():
-                return time.monotonic()
-        time.sleep(0.2)
+            if down_since is None:
+                down_since = time.monotonic()
+            elif time.monotonic() - down_since >= 2.0:
+                # A SIGHUP restart also closes :80 briefly; require a real
+                # outage before treating it as the pseudo-suspend.
+                return down_since
+        else:
+            down_since = None
+        time.sleep(0.25)
     return None
 
 
@@ -293,37 +421,38 @@ def wait_up(timeout):
     return None
 
 
-def wait_ssh(client, timeout=120.0):
+def wait_api(timeout=30.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        try:
-            ssh_probe(client)
+        if http("/api/status", timeout=1.0)[0] == 200:
             return True
-        except Exception:  # noqa: BLE001
-            time.sleep(1.0)
+        time.sleep(0.5)
     return False
 
 
-def run_cycle(client, args, index):
-    pre = ssh_probe(client)
+def run_cycle(transport, args, index, pre=None):
+    if pre is None:
+        if not wait_probe(transport, 30.0):
+            raise RuntimeError("the DUT shell is not reachable before the cycle")
+        pre = probe_once(transport)
     if pre.get("keep_media") != 1:
         raise RuntimeError("keep_media_suspend did not read back 1: %r"
                            % pre.get("keep_media"))
 
     down_deadline = time.monotonic() + args.idle + args.seconds + args.quiet_window
-    down_at = wait_down(30.0 + args.idle)
+    down_at = wait_down(120.0 + args.idle)
     if down_at is None:
         raise RuntimeError("device stayed reachable: no susppend observed")
     up_at = wait_up(args.seconds + args.quiet_window + 30.0)
     if up_at is None:
         raise RuntimeError("device did not resume within the window")
 
-    if not wait_ssh(client):
-        raise RuntimeError("SSH did not come back after resume")
-    post = ssh_probe(client)
+    if not wait_probe(transport):
+        raise RuntimeError("the DUT shell did not come back after resume")
+    post = probe_once(transport)
     # Second sample 0.5 s later: the frame counter must keep moving.
     time.sleep(0.5)
-    post2 = ssh_probe(client)
+    post2 = probe_once(transport)
 
     pid_ok = (pre.get("divinus_pid") == post.get("divinus_pid")
               and post.get("divinus_pid") is not None)
@@ -444,6 +573,8 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--host", default=HOST)
+    parser.add_argument("--transport", choices=("telnet", "ssh"), default="telnet",
+                        help="DUT shell transport (the product image has no sshd)")
     parser.add_argument("--seconds", type=float, default=15.0,
                         help="requested sleep window (wake_interval_s)")
     parser.add_argument("--cycles", type=int, default=1)
@@ -466,22 +597,31 @@ def main():
     out_dir = Path(args.out) / stamp()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    client = connect()
+    transport = args.transport
     original = sleep_config()
     original_keep = None
     original_nomcu = None
     try:
-        keep = ssh_exec(client, "cat %s" % KEEP_MEDIA).strip()
+        keep = run_once(transport, "cat %s" % KEEP_MEDIA).strip()
         original_keep = keep
         if not args.no_keep_media:
-            ssh_exec(client, "echo 1 > %s" % KEEP_MEDIA)
+            run_once(transport, "echo 1 > %s" % KEEP_MEDIA)
         if not args.with_mcu:
-            original_nomcu = ssh_exec(client, "cat %s" % AOV_NOMCU).strip()
-            ssh_exec(client, "echo 1 > %s" % AOV_NOMCU)
-        mode = ssh_exec(client, "cat %s" % AOV_MODE).strip()
+            original_nomcu = run_once(transport, "cat %s" % AOV_NOMCU).strip()
+            run_once(transport, "echo 1 > %s" % AOV_NOMCU)
+        if not args.no_keep_media:
+            run_once(transport, "echo alwayson > %s" % AOV_MODE)
+        mode = run_once(transport, "cat %s" % AOV_MODE).strip()
         if mode != "alwayson":
             raise RuntimeError("aov_mode=%r; the image lacks the alwayson path"
                                % mode)
+
+        # Capture the running stream before the sleep settings restart: the
+        # policy can suspend within a few seconds of the SIGHUP.
+        pre = probe_once(transport)
+        if pre.get("keep_media") != 1:
+            raise RuntimeError("keep_media_suspend did not read back 1: %r"
+                               % pre.get("keep_media"))
 
         values = {
             "enable": "true",
@@ -502,11 +642,15 @@ def main():
         if status != 200:
             raise RuntimeError("sleep settings refused: HTTP %s %s"
                                % (status, dec))
+        # The running divinus does not apply [sleep] live; SIGHUP re-execs it
+        # with the saved config (same path as bench/aov_resume_matrix.py).
+        run_once(transport, "killall -HUP divinus")
+        time.sleep(2.0)
         log("sleep configured: %s" % json.dumps(values, sort_keys=True))
 
         cycles = []
         for n in range(1, args.cycles + 1):
-            cycle = run_cycle(client, args, n)
+            cycle = run_cycle(transport, args, n, pre)
             cycles.append(cycle)
             log(
                 "cycle %d: %s sleep=%ss frames=%s ris=%s/%s errors=%s"
@@ -524,13 +668,13 @@ def main():
         if original_nomcu is not None:
             value = original_nomcu if original_nomcu in ("0", "1") else "0"
             try:
-                ssh_exec(client, "echo %s > %s" % (value, AOV_NOMCU))
+                run_once(transport, "echo %s > %s" % (value, AOV_NOMCU))
             except Exception:  # noqa: BLE001
                 pass
         if original_keep is not None:
             value = original_keep if original_keep in ("0", "1") else "0"
             try:
-                ssh_exec(client, "echo %s > %s" % (value, KEEP_MEDIA))
+                run_once(transport, "echo %s > %s" % (value, KEEP_MEDIA))
             except Exception:  # noqa: BLE001
                 pass
         if original and not args.keep_config:
@@ -543,9 +687,9 @@ def main():
                     restore[key] = original[key]
             try:
                 post_sleep(restore)
+                run_once(transport, "killall -HUP divinus", timeout=5.0)
             except Exception:  # noqa: BLE001
                 pass
-        client.close()
 
     if not cycles:
         raise RuntimeError("no cycle measured")

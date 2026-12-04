@@ -1290,16 +1290,20 @@
   i2c-rk3x, read-only MCU-борд `oko-isp3a-sc230ai-ADC` и
   `bench/isp3a_check.py`. `./build.sh kernel`, `./build.sh driver` и
   `tools/native/build_hpmcu.sh oko-isp3a-sc230ai-ADC` проходят
-  (`rtthread.bin` 56 256 Б), но прогон R1–R4 на стенде не выполнялся: DUT
-  загружен TB-образом (ядро `5.10.160 #30`, `root=/dev/rd0`, erofs/DAX,
-  только telnet) без `keep_media_suspend` и с непродуктовой rootfs.
-  Следствие: H1–H3 (поток во сне, валидная 3A-статистика без владения ISP,
-  wake ≤100 мс) **не подтверждены**; MIPI-шторм KI-072 на этом пути не
-  измерялся. Для проверки нужна полная прошивка продукта
-  (`idblock,boot,oem,rootfs` + env) и прогон
-  `bench/run.sh isp3a_check.py --seconds 15`; при появлении SFC/UBI —
-  power cycle, затем `sd_off=1`. Статус: **исследование (2026-12-04)**,
-  в `main` не мержится.
+  (`rtthread.bin` 56 256 Б). Продуктовый образ
+  `output/image/update-isp3a.img` прошит на стенд через Maskrom (старый
+  `update-aov.img` сохранён); DUT грузит ядро `5.10.160 #35`, в sysfs есть
+  `keep_media_suspend` и `aov_alwayson_nomcu`, divinus отдаёт `/api/status`
+  200 и поток идёт. R1 доведён до `rv1106 alwayson enter` и
+  `-ao-nomcu-wfi-` (AP-only WFI без A2B), но RTC-watchdog не разбудил AP:
+  после 10-секундного окна порты остались закрыты, понадобился power cycle.
+  RTC-only no-MCU вариант для сна непригоден; нужен A2B-путь с alwayson
+  MCU или исправление arming RTC-alarm. H1–H3 (поток во сне, валидная
+  3A-статистика без владения ISP, wake ≤100 мс) **не подтверждены**;
+  MIPI-шторм KI-072 на этом пути не измерялся. Следующий прогон:
+  `bench/run.sh isp3a_check.py --seconds 15 --with-mcu` после прошивки
+  idblock с `oko-isp3a-sc230ai-ADC`; при SFC/UBI — power cycle, затем
+  `sd_off=1`. Статус: **исследование (2026-12-04)**, в `main` не мержится.
 
 ## English
 
@@ -1346,17 +1350,21 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   rkisp/rkcif/sc230ai/i2c-rk3x gates, the read-only MCU board
   `oko-isp3a-sc230ai-ADC` and `bench/isp3a_check.py`. `./build.sh kernel`,
   `./build.sh driver` and `tools/native/build_hpmcu.sh
-  oko-isp3a-sc230ai-ADC` pass (`rtthread.bin` is 56 256 B), but R1–R4 were
-  not run on the bench: the DUT currently boots a TB image (kernel
-  `5.10.160 #30`, `root=/dev/rd0`, erofs/DAX, telnet only) without
-  `keep_media_suspend` and with a non-product rootfs. Consequently H1–H3
-  (the stream stays alive during sleep, valid 3A stats without ISP
-  ownership, a motion wake ≤100 ms) are **not confirmed**, and the KI-072
-  MIPI storm was not measured on this path. Verification needs a full
-  product flash (`idblock,boot,oem,rootfs` + env) and
-  `bench/run.sh isp3a_check.py --seconds 15`; on SFC/UBI errors do a power
-  cycle, then use `sd_off=1`. Status: **research (2026-12-04)**, never
-  merged into `main`.
+  oko-isp3a-sc230ai-ADC` pass (`rtthread.bin` is 56 256 B).  The product
+  image `output/image/update-isp3a.img` was flashed via Maskrom (the old
+  `update-aov.img` is kept); the DUT boots kernel `5.10.160 #35`, exposes
+  `keep_media_suspend` and `aov_alwayson_nomcu`, and divinus answers
+  `/api/status` 200 with a live stream.  R1 reaches `rv1106 alwayson enter`
+  and `-ao-nomcu-wfi-` (AP-only WFI, no A2B), but the RTC watchdog did not
+  wake the AP: after the 10 s window the ports stayed closed and a power
+  cycle was required.  The RTC-only no-MCU variant is not usable for the
+  sleep gate; the A2B path with the alwayson MCU or a fix for the RTC alarm
+  arming is needed.  H1–H3 (the stream survives sleep, valid 3A stats
+  without ISP ownership, a ≤100 ms wake) are **not confirmed**, and the
+  KI-072 MIPI storm was not measured on this path.  Next run:
+  `bench/run.sh isp3a_check.py --seconds 15 --with-mcu` after flashing the
+  `oko-isp3a-sc230ai-ADC` idblock; on SFC/UBI errors do a power cycle, then
+  `sd_off=1`.  Status: **research (2026-12-04)**, never merged into `main`.
 
 ### Functional limitations
 

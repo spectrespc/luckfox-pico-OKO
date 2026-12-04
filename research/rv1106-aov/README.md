@@ -869,17 +869,20 @@ oko-isp3a-sc230ai-ADC` — успешно, `rtthread.bin` 56 256 Б (окно 24
 поля `ae_wakeup_mode`/`mcu_max_run_count` — через
 `tools/native/patch_meta_aov.py`.
 
-**Стендовая проверка не выполнена (2026-12-04).** DUT сейчас загружен
-TB-образом (ядро `5.10.160 #30` от 2026-11-28, `root=/dev/rd0`,
-erofs/DAX, только telnet, без SSH) и не содержит `keep_media_suspend`;
-прогон R1–R4 требует полной прошивки продукта (`idblock,boot,oem,rootfs`
-плюс env) и не запускался. Поэтому H1–H3 остаются **не подтверждены**:
-`bench/isp3a_check.py` готов (по умолчанию R1 идёт через
-`aov_alwayson_nomcu=1`, `--with-mcu` — через A2B), `devmem`-чтения на
-текущем образе работают (`ISP3X_ISP_FRAME_COUNT`/`3A_RIS`/BAY3D читаются),
-но рост кадров и статистики во сне не измерялся. Стоп-правила плана в силе: поток встал
-после N кадров → вариант «MI WR off»; два неудачных подхода → закрытие
-ветки с рефутацией; сон-полка >150 мА → NO-GO по энергетике.
+**Стендовый статус (2026-12-04).** Продуктовый образ
+`output/image/update-isp3a.img` (ядро `5.10.160 #35`, новые модули и
+divinus) прошит через Maskrom; старый `update-aov.img` сохранён как
+recovery. DUT грузится, `keep_media_suspend` и `aov_alwayson_nomcu` в
+sysfs, divinus отдаёт `/api/status` 200 и поток идёт. R1 доведён до
+`rv1106 alwayson enter` и `-ao-nomcu-wfi-` (AP-only WFI без A2B), но
+RTC-watchdog не разбудил AP: после 10-секундного окна порты остались
+закрыты, понадобился power cycle. RTC-only no-MCU вариант для сна
+непригоден — нужен A2B-путь с alwayson MCU или фикс arming RTC-alarm.
+H1–H3 остаются **не подтверждены**; `bench/isp3a_check.py` готов (по
+умолчанию RTC-only, `--with-mcu` — A2B), `devmem`-чтения работают, но
+рост кадров/статистики во сне не измерен. Стоп-правила плана в силе:
+поток встал после N кадров → вариант «MI WR off»; два неудачных подхода →
+закрытие ветки с рефутацией; сон-полка >150 мА → NO-GO по энергетике.
 
 ## Эксперимент D: battery-IPC (AP off + fast boot)
 
