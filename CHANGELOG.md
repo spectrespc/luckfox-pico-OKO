@@ -2010,6 +2010,28 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A-исследование: профиль от main и ubifs без `-F`.**
+  `...-SC230AI-ISP3A.mk` пересобран от main-профиля
+  `...-SC230AI.mk` (main U-Boot/buildroot-busybox) и добавляет только
+  нужное исследованию: AOV-DTS, 1M idblock, `rv1106-hpmcu-aov.config`,
+  `boot-aov.its` и MCU `oko-isp3a-sc230ai-ADC`. `mkfs_ubi.sh` больше не
+  передаёт `mkfs.ubifs -F`: штатный 40-МБ rootfs с fixup 155 МБ висел на
+  первом mount >20 мин (KI-085). Рабочий стенд: `rootfs-main-busybox.img`
+  (main busybox/sshd), новый boot и ISP3A idblock прошиты через U-Boot
+  TFTP; RTC-wake в manual alwayson не срабатывает, R2-статистика не
+  подтверждена (KI-084).
+- **ISP3A research: main-based profile and ubifs without `-F`.**
+  `...-SC230AI-ISP3A.mk` is rebuilt from the main `...-SC230AI.mk`
+  (main U-Boot/buildroot busybox) and adds only the research pieces:
+  AOV DTS, 1M idblock, `rv1106-hpmcu-aov.config`, `boot-aov.its` and the
+  `oko-isp3a-sc230ai-ADC` MCU.  `mkfs_ubi.sh` no longer passes
+  `mkfs.ubifs -F`: the stock 40 MB rootfs with a 155 MB free-space fixup
+  hung for over 20 minutes on the first mount (KI-085).  The working bench
+  uses `rootfs-main-busybox.img` (main busybox/sshd); the new boot and
+  ISP3A idblock are flashed over U-Boot TFTP; the RTC wake in a manual
+  alwayson run does not fire and the R2 statistics are not confirmed
+  (KI-084).
+
 - **divinus: `fast_resume=media` и ускоренный exec-resume.** Новый режим
   сна останавливает только медиастек (CSI/ISP/SDK), сохраняя HTTP-сервер,
   сеть и watchdog, и переинициализирует медиа в процессе после wake; API

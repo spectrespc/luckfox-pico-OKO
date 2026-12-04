@@ -1306,6 +1306,13 @@
   `sd_off=1`. DUT переведён на `rootfs-main-busybox.img` (main busybox
   906 КиБ + sshd): SSH 22 и `/api/status` 200, `[sleep] enable` в
   `/userdata/divinus.yaml` выключен для стабильного потока.
+  Профиль `...-SC230AI-ISP3A.mk` пересобран от main-профиля
+  `...-SC230AI.mk` (main U-Boot/busybox, 1M idblock + ISP3A MCU); новый
+  `boot.img` и `idblock.img` (245 760 Б, `isp3a: ready`) прошиты через
+  U-Boot TFTP, плата грузится. Manual alwayson: divinus пишет
+  `[sleep] AOV alwayson mode armed (RTC watchdog 10 s)`, но AP не
+  просыпается по RTC и остаётся в WFI (power cycle); read-only логи MCU
+  на AP-UART не видны. R2-статистика 3A во сне не подтверждена.
   Статус: **исследование (2026-12-04)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
@@ -1317,7 +1324,12 @@
   `mkfs.ubifs` **без** `-F` (`-c 640`, main-busybox + sshd + `S21appinit`)
   и записан через U-Boot `tftp`/`mtd write`; плата грузится, SSH 22 и
   `/api/status` 200. Для сборки: убрать `-F` из `mkfs_ubi.sh` или задавать
-  `-c` по размеру образа, а не раздела. Статус: **открыто (обход применён
+  `-c` по размеру образа, а не раздела. После удаления `-F` рабочий
+  `rootfs-main-busybox.img` грузится, но `build.sh firmware` из
+  58-МБ buildroot-target всё равно даёт 40-МБ rootfs, который виснет до
+  init; рабочим остаётся основной rootfs (NFS/main), записанный как
+  `rootfs-main-busybox.img`. Хвост проблемы — содержимое/init
+  buildroot-target, не только fixup. Статус: **открыто (обход применён
   на стенде)**.
 
 ## English
@@ -1381,8 +1393,16 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   `oko-isp3a-sc230ai-ADC` idblock; on SFC/UBI errors do a power cycle, then
   `sd_off=1`.  The DUT now runs `rootfs-main-busybox.img` (main busybox
   906 KiB + sshd): SSH 22 and `/api/status` 200, and `[sleep] enable` in
-  `/userdata/divinus.yaml` is off for a stable stream.  Status:
-  **research (2026-12-04)**, never merged into `main`.
+  `/userdata/divinus.yaml` is off for a stable stream.  The
+  `...-SC230AI-ISP3A.mk` profile was rebuilt from the main
+  `...-SC230AI.mk` (main U-Boot/busybox, 1M idblock + ISP3A MCU); the new
+  `boot.img` and `idblock.img` (245 760 B, `isp3a: ready`) were flashed
+  over U-Boot TFTP and the board boots.  In a manual alwayson run divinus
+  writes `[sleep] AOV alwayson mode armed (RTC watchdog 10 s)` but the AP
+  does not wake on the RTC and stays in WFI (power cycle); the MCU
+  read-only logs are not visible on the AP UART, so the R2 3A statistics
+  across sleep are not confirmed.  Status: **research (2026-12-04)**,
+  never merged into `main`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
   free-space fixup.**
@@ -1393,7 +1413,12 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   is built with `mkfs.ubifs` **without** `-F` (`-c 640`, main busybox +
   sshd + `S21appinit`) and written through U-Boot `tftp`/`mtd write`; the
   board boots, SSH 22 and `/api/status` 200. A build fix is to drop `-F` in
-  `mkfs_ubi.sh` or set `-c` from the image size, not the partition. Status:
+  `mkfs_ubi.sh` or set `-c` from the image size, not the partition.  After
+  removing `-F` the working `rootfs-main-busybox.img` boots, but
+  `build.sh firmware` from the 58 MB buildroot target still produces a
+  40 MB rootfs that hangs before init; the working rootfs remains the
+  main (NFS) rootfs written as `rootfs-main-busybox.img`.  The remaining
+  issue is the buildroot target content/init, not only the fixup. Status:
   **open (workaround applied on the bench)**.
 
 ### Functional limitations
