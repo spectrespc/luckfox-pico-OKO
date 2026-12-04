@@ -1283,6 +1283,22 @@
 - KI-080. I2C3 умирала после AOV-пробуждения: meta-образ объявлял `ircut_b` на GPIO1_D3 (= I2C3_M1 SCL), и MCU battery-ipc (`fast_ae.c`) на каждом решении AE/день-ночь переводил пад в GPIO-output-low. `ircut_b` перенесён на GPIO1_D1, `meta.img` пересобран; V1 14/14 пробуждений с живой шиной и STM8. — закрыто (2026-11-24) в части шины; остаток — KI-072 (overshoot 68–79 с и gate AOV по ISP-handover).
 - KI-082. `/api/record` игнорировал `stop=1` при `enable=false` и в `continuous`: команды `start`/`stop` собираются в цикле и применяются после всех ключей, `stop=1` и `enable=false` останавливают сессию безусловно (порядок ключей не важен), `record_stop()` отменяет таймер IVS-клипа. — закрыто (2026-11-24); доказательство — прогон стенда 2026-11-24, артефакты `output/bench/ki082/`.
 - KI-083. Живой `enable`/структурная смена main-канала через частичный `disable/enable` на TB-rootfs оставлял OSD-регионы и поток невалидными (`runtimeSetBitmap`/`runtimeGetCanvasInfo` → `0xfffffffe`, `/live/0` без кадров). Закрыто (2026-12-03): `/api/mp4` для `enable`, `h265`, `profile` и `resolution_mode=restart` больше не делает частичный destroy/recreate, а следует вендорскому `rk_video_restart()` — graceful SIGHUP; заодно `[mp4]` поля парсятся и при `enable=false` (иначе повторное включение теряло width/height), а `app_config_save()` сериализован мьютексом. Проверено на `192.168.52.33`: `enable=false → true`, `h265=false → true`, `/live/0` HEVC 1920×1080 и OSD без `0xfffffffe`.
+- **KI-084. keep-media ISP3A: код собран, стендовая проверка не выполнена.**
+  Ветка `research/aov-isp3a-keepmedia` добавляет DT/sysfs-флаг
+  `oko,keep-media-suspend`/`keep_media_suspend` и гейты rkisp/rkcif/sc230ai/
+  i2c-rk3x, read-only MCU-борд `oko-isp3a-sc230ai-ADC` и
+  `bench/isp3a_check.py`. `./build.sh kernel`, `./build.sh driver` и
+  `tools/native/build_hpmcu.sh oko-isp3a-sc230ai-ADC` проходят
+  (`rtthread.bin` 56 256 Б), но прогон R1–R4 на стенде не выполнялся: DUT
+  загружен TB-образом (ядро `5.10.160 #30`, `root=/dev/rd0`, erofs/DAX,
+  только telnet) без `keep_media_suspend` и с непродуктовой rootfs.
+  Следствие: H1–H3 (поток во сне, валидная 3A-статистика без владения ISP,
+  wake ≤100 мс) **не подтверждены**; MIPI-шторм KI-072 на этом пути не
+  измерялся. Для проверки нужна полная прошивка продукта
+  (`idblock,boot,oem,rootfs` + env) и прогон
+  `bench/run.sh isp3a_check.py --seconds 15`; при появлении SFC/UBI —
+  power cycle, затем `sd_off=1`. Статус: **исследование (2026-12-04)**,
+  в `main` не мержится.
 
 ## English
 
@@ -1321,6 +1337,24 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
 - **KI-004. YOLOv5 licence.** Ultralytics YOLOv5 is GPL-3.0; a closed product
   needs a commercial licence or an Apache-2.0 alternative (YOLOX, NanoDet).
   Status: **open, legal blocker**.
+
+- **KI-084. keep-media ISP3A: the code builds, the bench run is not done.**
+  Branch `research/aov-isp3a-keepmedia` adds the DT/sysfs
+  `oko,keep-media-suspend`/`keep_media_suspend` switch with the
+  rkisp/rkcif/sc230ai/i2c-rk3x gates, the read-only MCU board
+  `oko-isp3a-sc230ai-ADC` and `bench/isp3a_check.py`. `./build.sh kernel`,
+  `./build.sh driver` and `tools/native/build_hpmcu.sh
+  oko-isp3a-sc230ai-ADC` pass (`rtthread.bin` is 56 256 B), but R1–R4 were
+  not run on the bench: the DUT currently boots a TB image (kernel
+  `5.10.160 #30`, `root=/dev/rd0`, erofs/DAX, telnet only) without
+  `keep_media_suspend` and with a non-product rootfs. Consequently H1–H3
+  (the stream stays alive during sleep, valid 3A stats without ISP
+  ownership, a motion wake ≤100 ms) are **not confirmed**, and the KI-072
+  MIPI storm was not measured on this path. Verification needs a full
+  product flash (`idblock,boot,oem,rootfs` + env) and
+  `bench/run.sh isp3a_check.py --seconds 15`; on SFC/UBI errors do a power
+  cycle, then use `sd_off=1`. Status: **research (2026-12-04)**, never
+  merged into `main`.
 
 ### Functional limitations
 

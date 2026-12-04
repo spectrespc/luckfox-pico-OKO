@@ -148,6 +148,16 @@ config RT_USING_RK_ALWAYSON
     depends on RT_USING_RK_BATTERY_IPC
     depends on RT_USING_RK_AOV
 
+config RT_USING_RK_ISP3A_READONLY
+    bool "OKO ISP3A read-only MCU loop (keep-media research)"
+    default n
+    depends on RT_USING_RK_ALWAYSON
+    help
+        The AP keeps the ISP/CIF/sensor pipeline streaming in its alwayson
+        pseudo-suspend and the MCU only reads the ISP 3A registers.  This
+        loop never starts the stream, never touches the sensor or i2c and
+        never writes an ISP register; it wakes the AP on the BAY3D delta.
+
 config RT_USING_RK_ALWAYSON_TEST_RESUME
     bool "Always-on bring-up test RESUME (3 s after stream on)"
     default n

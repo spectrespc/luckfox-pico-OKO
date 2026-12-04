@@ -830,6 +830,54 @@ watchdog +10 s`). Чистого подтверждения, что RTC-аляр
 MD→`/api/status` и →JPEG, полка @5 В, счётчик MCU в meta; soak 60 мин ≥20
 MD-инъекций; жёсткие стопы — >3 с latency и >150 мА после трёх итераций.
 
+### R1/R2: keep-media ISP3A (ветка `research/aov-isp3a-keepmedia`, 2026-12-04)
+
+Исследовательский путь из «Итог по alwayson MD»: не давать media-драйверам
+AP гасить железо в DPM, чтобы SC230AI→DPHY→CSI2→rkcif→rkisp оставался
+потоковым в AP-only pseudo-suspend, а HPMCU читал 3A-статистику ISP **без
+владения ISP**. Ветка создана от `main` (`92211eae7`) и cherry-pick'ом
+поднята на фундаменте `feature/mcu-alwayson-bipc` (`f02d4d87d`…`3e9dddc63`);
+в `main` не мержится, `-AOV*` профили и дефолты не меняются.
+
+**R1 (ядро).** DT-свойство `oko,keep-media-suspend` на `rockchip,pm-config`
+и sysfs `keep_media_suspend` управляют общим флагом `oko_keep_media_suspend`
+(`drivers/soc/rockchip/oko_keep_media.c`). При флаге пропускаются:
+`pm_runtime_force_suspend/resume` в `rkisp hw.c`; `s_stream(0)`/`s_power(0)`
+в `rkisp_pm_prepare` и обратный путь в `rkisp_pm_complete`; весь
+`rkcif_sleep_suspend/resume` и VICAP `rkcif_disable_sys_clk()`;
+`__sc230ai_power_off/on`; `clk_unprepare()` для amp-shared i2c4. Флаг по
+умолчанию 0 — продуктовая ветка сна не меняется. Сборка:
+`./build.sh kernel` и `./build.sh driver` проходят, `keep_media_suspend`
+есть в DTB и в built-in `vmlinux`; rkisp/rkcif/sc230ai-модули ссылаются на
+экспортированный символ.
+
+**R2 (MCU).** Новая борда `oko-isp3a-sc230ai-ADC` (клон
+`oko-alwayson-sc230ai-ADC`), Kconfig `RT_USING_RK_ISP3A_READONLY`, loop
+`applications/battery-ipc/isp3a_readonly.c`: ждёт ENTER, **не** делает
+`start_stream`, i2c и `RKISP_WRITE`; читает `ISP3X_ISP_3A_RIS`
+(`0xffa005d4`), RAWAE lite/big (mean), AWB sums, BAY3D LODIF/HIDIF
+(`0xffa02cb4/cbc`), пишет только mailbox и `rtt_2a_res` мета; wake — по
+|Δ| hidif/lodif с EMA-базлайном и дебаунсом, режимы `ae_wakeup_mode`
+(0/1/2) и `mcu_max_run_count` сохранены. `tools/native/build_hpmcu.sh
+oko-isp3a-sc230ai-ADC` — успешно, `rtthread.bin` 56 256 Б (окно 240 КиБ).
+
+**R3.** Критерий wake и мета-поля реализованы в том же loop; порог —
+`ISP3A_MD_TRIGGER_PCT=30 %` от базлайна BAY3D, дебаунс 3 кадра,
+`ISP3A_MD_MIN_DELTA=1000`. Тюнинг — константы в `isp3a_readonly.c`,
+поля `ae_wakeup_mode`/`mcu_max_run_count` — через
+`tools/native/patch_meta_aov.py`.
+
+**Стендовая проверка не выполнена (2026-12-04).** DUT сейчас загружен
+TB-образом (ядро `5.10.160 #30` от 2026-11-28, `root=/dev/rd0`,
+erofs/DAX, только telnet, без SSH) и не содержит `keep_media_suspend`;
+прогон R1–R4 требует полной прошивки продукта (`idblock,boot,oem,rootfs`
+плюс env) и не запускался. Поэтому H1–H3 остаются **не подтверждены**:
+`bench/isp3a_check.py` готов, `devmem`-чтения на текущем образе работают
+(`ISP3X_ISP_FRAME_COUNT`/`3A_RIS`/BAY3D читаются), но рост кадров и
+статистики во сне не измерялся. Стоп-правила плана в силе: поток встал
+после N кадров → вариант «MI WR off»; два неудачных подхода → закрытие
+ветки с рефутацией; сон-полка >150 мА → NO-GO по энергетике.
+
 ## Эксперимент D: battery-IPC (AP off + fast boot)
 
 Полный вендорский battery-IPC: AP выключается, ISP и сенсор остаются у

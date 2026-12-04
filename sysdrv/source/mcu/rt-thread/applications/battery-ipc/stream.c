@@ -48,6 +48,9 @@
 #include "stdlib.h"
 #include "../drivers/isp3/drv_isp3.h"
 #include "fast_ae.h"
+#ifdef RT_USING_RK_ISP3A_READONLY
+#include "isp3a_readonly.h"
+#endif
 
 #define STREAM_DEBUG                    1
 
@@ -386,7 +389,7 @@ static struct rk_isp_dev *process_find_device(char *name)
 
 extern struct config_param g_param;
 
-#ifdef RT_USING_RK_ALWAYSON
+#if defined(RT_USING_RK_ALWAYSON) && !defined(RT_USING_RK_ISP3A_READONLY)
 /*
  * OKO always-on MCU experiment (feature/mcu-alwayson-bipc).
  *
@@ -561,11 +564,13 @@ static rt_err_t isp_stream_alwayson_start(void)
     rt_thread_startup(tid);
     return RT_EOK;
 }
-#endif /* RT_USING_RK_ALWAYSON */
+#endif /* RT_USING_RK_ALWAYSON && !RT_USING_RK_ISP3A_READONLY */
 
 static int isp_stream(void)
 {
-#ifdef RT_USING_RK_ALWAYSON
+#if defined(RT_USING_RK_ISP3A_READONLY)
+    return isp3a_readonly_start();
+#elif defined(RT_USING_RK_ALWAYSON)
     return isp_stream_alwayson_start();
 #else
     struct config_param *param = &g_param;//(struct config_param *)CONFIG_ADDRESS;
@@ -840,7 +845,7 @@ OUT:
 #endif
 
     return RT_EOK;
-#endif /* RT_USING_RK_ALWAYSON */
+#endif /* RT_USING_RK_ISP3A_READONLY / RT_USING_RK_ALWAYSON */
 }
 
 INIT_APP_EXPORT(isp_stream);
