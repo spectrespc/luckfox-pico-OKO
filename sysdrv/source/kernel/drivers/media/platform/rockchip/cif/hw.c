@@ -18,6 +18,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/regmap.h>
+#include <linux/rockchip/oko_keep_media.h>
 #include <media/videobuf2-cma-sg.h>
 #include <media/videobuf2-dma-contig.h>
 #include <media/videobuf2-dma-sg.h>
@@ -1557,6 +1558,10 @@ static int __maybe_unused rkcif_sleep_suspend(struct device *dev)
 	if (atomic_read(&cif_hw->power_cnt) == 0)
 		return 0;
 
+	/* OKO keep-media-suspend: keep the VICAP sys clocks running. */
+	if (oko_keep_media_suspend_on())
+		return 0;
+
 	rkcif_disable_sys_clk(cif_hw);
 
 	return pinctrl_pm_select_sleep_state(dev);
@@ -1568,6 +1573,9 @@ static int __maybe_unused rkcif_sleep_resume(struct device *dev)
 	int ret;
 
 	if (atomic_read(&cif_hw->power_cnt) == 0)
+		return 0;
+
+	if (oko_keep_media_suspend_on())
 		return 0;
 
 	ret = pinctrl_pm_select_default_state(dev);

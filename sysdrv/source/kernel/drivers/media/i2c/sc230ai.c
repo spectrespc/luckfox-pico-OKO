@@ -20,6 +20,7 @@
 #include <linux/version.h>
 #include <linux/rk-camera-module.h>
 #include <linux/rk-preisp.h>
+#include <linux/rockchip/oko_keep_media.h>
 #include <media/media-entity.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-ctrls.h>
@@ -1611,6 +1612,14 @@ static int __sc230ai_power_on(struct sc230ai *sc230ai)
 	u32 delay_us;
 	struct device *dev = &sc230ai->client->dev;
 
+	/*
+	 * OKO keep-media-suspend: the sensor was never powered off, so do not
+	 * re-enable xvclk/regulators (they are still on and the pipeline keeps
+	 * streaming during the alwayson WFI sleep).
+	 */
+	if (oko_keep_media_suspend_on())
+		return 0;
+
 	if (!IS_ERR_OR_NULL(sc230ai->pins_default)) {
 		ret = pinctrl_select_state(sc230ai->pinctrl,
 					   sc230ai->pins_default);
@@ -1670,6 +1679,14 @@ static void __sc230ai_power_off(struct sc230ai *sc230ai)
 {
 	int ret;
 	struct device *dev = &sc230ai->client->dev;
+
+	/*
+	 * OKO keep-media-suspend: the SC230AI must keep streaming while the AP
+	 * is parked in WFI, so the system-suspend power-off is skipped.  This
+	 * mirrors the thunderboot early return below.
+	 */
+	if (oko_keep_media_suspend_on())
+		return;
 
 	clk_disable_unprepare(sc230ai->xvclk);
 	if (sc230ai->is_thunderboot) {

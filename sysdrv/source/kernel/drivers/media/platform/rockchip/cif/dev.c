@@ -17,6 +17,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/regmap.h>
+#include <linux/rockchip/oko_keep_media.h>
 #include <media/videobuf2-dma-contig.h>
 #include <media/v4l2-fwnode.h>
 #include <linux/iommu.h>
@@ -2374,6 +2375,10 @@ static int __maybe_unused rkcif_sleep_suspend(struct device *dev)
 {
 	struct rkcif_device *cif_dev = dev_get_drvdata(dev);
 
+	/* OKO keep-media-suspend: the capture stream stays running. */
+	if (oko_keep_media_suspend_on())
+		return 0;
+
 	rkcif_stream_suspend(cif_dev, RKCIF_RESUME_CIF);
 	return 0;
 }
@@ -2381,6 +2386,9 @@ static int __maybe_unused rkcif_sleep_suspend(struct device *dev)
 static int __maybe_unused rkcif_sleep_resume(struct device *dev)
 {
 	struct rkcif_device *cif_dev = dev_get_drvdata(dev);
+
+	if (oko_keep_media_suspend_on())
+		return 0;
 
 	rkcif_stream_resume(cif_dev, RKCIF_RESUME_CIF);
 	return 0;

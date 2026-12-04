@@ -45,6 +45,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/regmap.h>
+#include <linux/rockchip/oko_keep_media.h>
 #include <dt-bindings/soc/rockchip-system-status.h>
 #include <soc/rockchip/rockchip-system-status.h>
 #include "common.h"
@@ -1042,6 +1043,14 @@ static int rkisp_pm_prepare(struct device *dev)
 	unsigned long lock_flags = 0;
 	int i, on = 0, time = 100;
 
+	/*
+	 * OKO keep-media-suspend: do not stop the stream or power the sensor
+	 * down; the alwayson pseudo-suspend keeps the media pipeline alive for
+	 * the HPMCU 3A read-only checker.
+	 */
+	if (oko_keep_media_suspend_on())
+		return 0;
+
 	if (isp_dev->isp_state & ISP_STOP) {
 		if (pm_runtime_active(dev) &&
 		    rkisp_link_sensor(isp_dev->isp_inp)) {
@@ -1089,6 +1098,10 @@ static void rkisp_pm_complete(struct device *dev)
 	struct rkisp_stream *stream;
 	int i, on = 1, rd_mode = isp_dev->rd_mode;
 	u32 val;
+
+	/* OKO keep-media-suspend: prepare() skipped the teardown. */
+	if (oko_keep_media_suspend_on())
+		return;
 
 	if (isp_dev->isp_state & ISP_STOP) {
 		if (pm_runtime_active(dev) &&

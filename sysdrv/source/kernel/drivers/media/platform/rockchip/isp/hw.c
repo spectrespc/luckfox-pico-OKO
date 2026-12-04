@@ -16,6 +16,7 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/pm_runtime.h>
 #include <linux/reset.h>
+#include <linux/rockchip/oko_keep_media.h>
 #include <media/videobuf2-cma-sg.h>
 #include <media/videobuf2-dma-sg.h>
 #include <soc/rockchip/rockchip_iommu.h>
@@ -1391,8 +1392,32 @@ static int __maybe_unused rkisp_runtime_resume(struct device *dev)
 	return 0;
 }
 
+#ifdef CONFIG_PM_SLEEP
+/*
+ * OKO keep-media-suspend: leave the ISP hw clocks/registers alone so the
+ * pipeline keeps running while the AP is in the alwayson WFI sleep.  The
+ * flag is only ever set on boards that declare oko,keep-media-suspend.
+ */
+static int rkisp_hw_system_suspend(struct device *dev)
+{
+	if (oko_keep_media_suspend_on())
+		return 0;
+
+	return pm_runtime_force_suspend(dev);
+}
+
+static int rkisp_hw_system_resume(struct device *dev)
+{
+	if (oko_keep_media_suspend_on())
+		return 0;
+
+	return pm_runtime_force_resume(dev);
+}
+#endif
+
 static const struct dev_pm_ops rkisp_hw_pm_ops = {
-	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+	SET_SYSTEM_SLEEP_PM_OPS(rkisp_hw_system_suspend,
+				rkisp_hw_system_resume)
 	SET_RUNTIME_PM_OPS(rkisp_runtime_suspend, rkisp_runtime_resume, NULL)
 };
 

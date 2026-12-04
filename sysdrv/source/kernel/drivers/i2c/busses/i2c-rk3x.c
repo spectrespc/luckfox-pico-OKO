@@ -25,6 +25,7 @@
 #include <linux/wait.h>
 #include <linux/mfd/syscon.h>
 #include <linux/regmap.h>
+#include <linux/rockchip/oko_keep_media.h>
 #include <linux/math64.h>
 #include <linux/reboot.h>
 #include <linux/delay.h>
@@ -257,6 +258,7 @@ struct rk3x_i2c {
 	unsigned int suspended:1;
 	unsigned int reset_held:1;
 	unsigned int clocks_off:1;
+	unsigned int amp_shared:1;
 
 	struct notifier_block i2c_restart_nb;
 	bool system_restarting;
@@ -1474,10 +1476,16 @@ static __maybe_unused int rk3x_i2c_suspend(struct device *dev)
 	 * Gate both clocks as unbind does: on RV1106 the pad can keep SCL
 	 * low even after a controller reset, and only clock gating releases
 	 * it.  A transfer is not active (busy check above).
+	 *
+	 * OKO keep-media-suspend: i2c4 is the amp-shared sensor bus.  When the
+	 * media pipeline must survive the alwayson WFI sleep, keep its clocks
+	 * prepared so the controller state is not lost.
 	 */
-	clk_unprepare(i2c->pclk);
-	clk_unprepare(i2c->clk);
-	i2c->clocks_off = 1;
+	if (!(i2c->amp_shared && oko_keep_media_suspend_on())) {
+		clk_unprepare(i2c->pclk);
+		clk_unprepare(i2c->clk);
+		i2c->clocks_off = 1;
+	}
 
 	return 0;
 }
@@ -1722,6 +1730,8 @@ static int rk3x_i2c_probe(struct platform_device *pdev)
 	if (irq < 0)
 		return irq;
 	i2c->irq = irq;
+	i2c->amp_shared =
+		device_property_read_bool(&pdev->dev, "rockchip,amp-shared");
 
 	if (IS_ENABLED(CONFIG_ROCKCHIP_THUNDER_BOOT_SERVICE) &&
 	    device_property_read_bool(&pdev->dev, "rockchip,amp-shared")) {

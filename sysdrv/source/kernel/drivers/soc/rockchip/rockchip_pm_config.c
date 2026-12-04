@@ -18,6 +18,7 @@
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
 #include <linux/rockchip/oko_aov.h>
+#include <linux/rockchip/oko_keep_media.h>
 #include <linux/rockchip/rockchip_pm_config.h>
 #include <linux/rockchip/rockchip_sip.h>
 #include <linux/string.h>
@@ -80,6 +81,39 @@ struct rk_mcu_sleep_tags {
 };
 
 struct rk_sleep_config *sleep_config;
+
+/*
+ * OKO keep-media-suspend A/B switch.  When enabled, the media drivers skip
+ * their system-sleep teardown so the SC230AI -> CSI2 -> rkcif -> rkisp
+ * pipeline keeps streaming while the AP is parked in the alwayson WFI mode.
+ * The DT property "oko,keep-media-suspend" only advertises the capability;
+ * the switch stays off until user space writes 1.
+ */
+static bool oko_keep_media_supported;
+
+static ssize_t keep_media_suspend_show(struct device *dev,
+				       struct device_attribute *attr,
+				       char *buf)
+{
+	return sprintf(buf, "%d\n", oko_keep_media_suspend_on() ? 1 : 0);
+}
+
+static ssize_t keep_media_suspend_store(struct device *dev,
+					struct device_attribute *attr,
+					const char *buf, size_t count)
+{
+	bool value;
+
+	if (kstrtobool(buf, &value))
+		return -EINVAL;
+	if (value && !oko_keep_media_supported)
+		return -EOPNOTSUPP;
+
+	WRITE_ONCE(oko_keep_media_suspend, value);
+
+	return count;
+}
+static DEVICE_ATTR_RW(keep_media_suspend);
 
 #ifdef CONFIG_RV1106_HPMCU_FAST_WAKEUP
 /*
@@ -744,6 +778,18 @@ static int pm_config_probe(struct platform_device *pdev)
 
 	parse_io_config(&pdev->dev);
 	parse_mcu_sleep_config(node);
+
+	oko_keep_media_supported =
+		of_property_read_bool(pdev->dev.of_node, "oko,keep-media-suspend");
+	if (oko_keep_media_supported) {
+		if (device_create_file(&pdev->dev,
+				       &dev_attr_keep_media_suspend))
+			dev_warn(&pdev->dev,
+				 "cannot create keep_media_suspend\n");
+	} else {
+		dev_info(&pdev->dev,
+			 "keep-media-suspend is not declared\n");
+	}
 
 #ifdef CONFIG_RV1106_HPMCU_FAST_WAKEUP
 	oko_aov_supported = of_property_read_bool(pdev->dev.of_node,

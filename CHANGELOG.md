@@ -25,6 +25,51 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 ## [Не выпущено]
 
 ### Добавлено
+- **`research/aov-isp3a-keepmedia`: keep-media гейт в ядре и read-only MCU (R1/R2).**
+  Ветка `research/aov-isp3a-keepmedia` (в `main` не мержится): DT-свойство
+  `oko,keep-media-suspend` на `rockchip,pm-config` и sysfs
+  `keep_media_suspend` управляют общим флагом `oko_keep_media_suspend`;
+  при включённом флаге rkisp/rkcif/sc230ai/i2c-rk3x пропускают
+  system-sleep teardown, чтобы конвейер SC230AI→CSI2→rkcif→rkisp оставался
+  живым в alwayson pseudo-suspend. Добавлены MCU-борд
+  `oko-isp3a-sc230ai-ADC`, Kconfig `RT_USING_RK_ISP3A_READONLY` и loop
+  `applications/battery-ipc/isp3a_readonly.c`: только чтения регистров ISP
+  (`0xffa005d4`, RAWAE, AWB, BAY3D), без `start_stream`, i2c и
+  `RKISP_WRITE`; wake — по |Δ| hidif/lodif, AE-mean и последние BAY3D
+  публикуются в `rtt_2a_res`. Профиль сборки —
+  `BoardConfig-...-SC230AI-ISP3A.mk`; продуктовые профили и дефолты не
+  меняются.
+- **`bench/isp3a_check.py`: проверка keep-media ISP3A через `devmem`.**
+  Скрипт задаёт `aov_mode=alwayson` и `keep_media_suspend=1`, ждёт
+  pseudo-suspend, снимает до/после счётчик кадров `ISP3X_ISP_FRAME_COUNT`,
+  `ISP3X_ISP_3A_RIS`, BAY3D LODIF/HIDIF, `/proc/stat` и dmesg-счётчики
+  `mipi-csi2-hw ERR`/`fs/fe mis`/`sfc`/`ubi`; PASS — рост кадров
+  ≥ 0.5·fps·t_sleep, RIS/done и статистика меняются, новых ошибок нет,
+  CPU busy < 5 % окна, кадры идут после resume без рестарта divinus.
+  Артефакты — `output/bench/isp3a/`.
+- **`research/aov-isp3a-keepmedia`: keep-media kernel gate and a read-only
+  MCU (R1/R2).**
+  Branch `research/aov-isp3a-keepmedia` (not merged into `main`): the DT
+  property `oko,keep-media-suspend` on `rockchip,pm-config` and the sysfs
+  `keep_media_suspend` drive the shared `oko_keep_media_suspend` flag; when
+  set, rkisp/rkcif/sc230ai/i2c-rk3x skip their system-sleep teardown so the
+  SC230AI→CSI2→rkcif→rkisp pipeline keeps running during the alwayson
+  pseudo-suspend. Adds the `oko-isp3a-sc230ai-ADC` MCU board, the
+  `RT_USING_RK_ISP3A_READONLY` Kconfig and the
+  `applications/battery-ipc/isp3a_readonly.c` loop: register reads only
+  (`0xffa005d4`, RAWAE, AWB, BAY3D), no `start_stream`, no i2c and no
+  `RKISP_WRITE`; it wakes the AP on the |Δ| hidif/lodif, and publishes the
+  AE mean and last BAY3D values into `rtt_2a_res`. The build profile is
+  `BoardConfig-...-SC230AI-ISP3A.mk`; the product profiles and defaults are
+  unchanged.
+- **`bench/isp3a_check.py`: keep-media ISP3A check over `devmem`.**
+  The script sets `aov_mode=alwayson` and `keep_media_suspend=1`, waits for
+  the pseudo-suspend and samples the `ISP3X_ISP_FRAME_COUNT` frame counter,
+  `ISP3X_ISP_3A_RIS`, BAY3D LODIF/HIDIF, `/proc/stat` and the
+  `mipi-csi2-hw ERR`/`fs/fe mis`/`sfc`/`ubi` dmesg counters before/after;
+  PASS means the frame delta is ≥ 0.5·fps·t_sleep, RIS/done and the stats
+  change, no new errors, CPU busy < 5 % of the window and frames continue
+  after resume with no divinus restart. Artifacts: `output/bench/isp3a/`.
 - **`bench/live_video_check.py`: живая перенастройка VENC без обрыва RTSP.**
   Одна PyAV-сессия на всё испытание; `--mode rc` меняет bitrate/GOP/RC/FPS
   через `/api/mp4` и `/api/substream`, `--mode res` — размер при

@@ -71,6 +71,11 @@
 	 * alwayson).  It is off by default: divinus must select the mode, and
 	 * the idblock must carry the oko-alwayson-sc230ai-ADC image. */
 	oko,aov-alwayson;
+	/* Advertises the keep-media research switch: with aov_mode=alwayson
+	 * and /sys/.../keep_media_suspend=1 the ISP/CIF/sensor suspend
+	 * teardown is skipped so the HPMCU can read the 3A registers.  Off
+	 * by default; the product path is unchanged. */
+	oko,keep-media-suspend;
 };
 /*
  * Vendor AOV reference (rv1106g-evb2-v12-aov-spi-nor.dts) keeps the CIF pipe
