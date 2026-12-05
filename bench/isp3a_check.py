@@ -204,6 +204,8 @@ def parse_probe(text):
                 out[key.lower()] = int(value)
             except ValueError:
                 out[key.lower()] = None
+            if key == "UBIERR":
+                out["ubi"] = out.get("ubierr")
         elif key == "UPTIME":
             try:
                 out["uptime_s"] = round(float(value), 1)

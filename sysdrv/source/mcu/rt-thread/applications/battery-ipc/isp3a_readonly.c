@@ -59,6 +59,14 @@
 #define ISP3A_MD_MIN_DELTA      1000
 /* Consecutive over-threshold samples required to wake the AP. */
 #define ISP3A_MD_DEBOUNCE       3
+/*
+ * Bench-only timed wake (ae_wakeup_mode=5): stay read-only for this long,
+ * then send AP_RESUME.  It gives R1/R2 a real 10 s sleep window without the
+ * broken RTC wake and without depending on scene motion.  Production modes
+ * 0/1/2 are unchanged.
+ */
+#define ISP3A_DELAY_MODE        5
+#define ISP3A_DELAY_MS          10000
 
 struct isp3a_stats {
     uint32_t ris;
@@ -310,7 +318,13 @@ static void isp3a_log(const struct isp3a_stats *s, const struct isp3a_md_state *
  * EXIT when it leaves WFI, so this is the only place the loop leaves the
  * monitoring state.
  */
-static void isp3a_wait_exit(void)
+/*
+ * Return 0 after EXIT (park and send READY), or 1 when the next ENTER
+ * already arrived.  The AP may re-arm before this thread has seen the EXIT;
+ * consuming that ENTER here and entering directly avoids a lost handshake
+ * (seen on the second manual cycle on 2026-12-05).
+ */
+static int isp3a_wait_exit(void)
 {
     uint32_t cmd;
     int waited = 0;
@@ -318,8 +332,9 @@ static void isp3a_wait_exit(void)
     while (waited < 10000) {
         if (isp3a_take_cmd(&cmd)) {
             if (cmd == CMD_AP_ALWAYSON_EXIT)
-                return;
-            /* A stray ENTER means the AP re-armed; keep waiting. */
+                return 0;
+            if (cmd == CMD_AP_ALWAYSON_ENTER)
+                return 1;
         }
         rt_thread_sleep(10);
         waited += 10;
@@ -327,6 +342,7 @@ static void isp3a_wait_exit(void)
 
     isp3a_log_write(ISP3A_LOG_TIMEOUT, NULL, NULL, 0);
     rt_kprintf("isp3a: exit timeout\n");
+    return 0;
 }
 
 static rt_err_t isp3a_readonly_loop(void)
@@ -338,7 +354,9 @@ static rt_err_t isp3a_readonly_loop(void)
     struct isp3a_stats stats;
     struct isp3a_md_state md;
     uint32_t cmd;
+    uint32_t force_start = 0;
     int motion;
+    int next_enter = 0;
     int log_div = 0;
 
     HAL_MBOX_Init(isp3a_mbox, false);
@@ -353,8 +371,12 @@ static rt_err_t isp3a_readonly_loop(void)
     rt_kprintf("isp3a: ready\n");
 
     for (;;) {
-        while (!isp3a_take_cmd(&cmd))
+        while (!next_enter && !isp3a_take_cmd(&cmd))
             rt_thread_sleep(10);
+        if (next_enter) {
+            next_enter = 0;
+            cmd = CMD_AP_ALWAYSON_ENTER;
+        }
 
         if (cmd != CMD_AP_ALWAYSON_ENTER) {
             rt_kprintf("isp3a: wait cmd %08x\n", cmd);
@@ -363,6 +385,7 @@ static rt_err_t isp3a_readonly_loop(void)
 
         rt_kprintf("isp3a: enter\n");
         isp3a_log_write(ISP3A_LOG_ENTER, NULL, NULL, 0);
+        force_start = rt_tick_get();
         memset(&md, 0, sizeof(md));
 
         /*
@@ -404,6 +427,13 @@ static rt_err_t isp3a_readonly_loop(void)
                 motion = 0;
             else if (wakeup_param->ae_wakeup_mode == 1)
                 motion = 1;
+            if (wakeup_param->ae_wakeup_mode == ISP3A_DELAY_MODE) {
+                if ((int32_t)(rt_tick_get() - force_start) >=
+                    (int32_t)rt_tick_from_millisecond(ISP3A_DELAY_MS))
+                    motion = 1;
+                else
+                    motion = 0;
+            }
             if (wakeup_param->mcu_max_run_count != -1 &&
                 wakeup_param->mcu_run_count > wakeup_param->mcu_max_run_count)
                 motion = 1;
@@ -412,13 +442,15 @@ static rt_err_t isp3a_readonly_loop(void)
                 isp3a_log_write(ISP3A_LOG_RESUME, &stats, &md, 1);
                 rt_kprintf("isp3a: motion, resume\n");
                 isp3a_send_cmd(CMD_AP_RESUME);
-                isp3a_wait_exit();
+                next_enter = isp3a_wait_exit();
                 break;
             }
         }
 
-        /* The AP owns the ISP again; park until the next ENTER. */
-        isp3a_send_cmd(CMD_MCU_ALWAYSON_READY);
+        /* The AP owns the ISP again; park until the next ENTER unless the
+         * ENTER was already consumed by isp3a_wait_exit(). */
+        if (!next_enter)
+            isp3a_send_cmd(CMD_MCU_ALWAYSON_READY);
     }
 
     return RT_EOK;

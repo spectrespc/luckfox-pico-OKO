@@ -1317,8 +1317,13 @@
   записи READY/ENTER/POLL/RESUME; во сне прочитаны `ris=7287`,
   `ae=1725544044`, `lo=971744`, `hi=140752050`, AP разбужен MCU
   (`ae_wakeup_mode=1`) — read-only тракт и handshake подтверждены.
-  Таймерный RTC-wake остаётся открытым (KI-086), поэтому H1–H3 по
-  полному 10–30-с сну ещё не подтверждены.
+  2026-12-05 R2-гейт: `bench/isp3a_mcu_cycle.py` 10/10 PASS на тестовом
+  режиме `ae_wakeup_mode=5` (read-only 10 с → AP_RESUME): сон
+  10.03–10.05 с, ring с `ris/ae/lodif/hidif`, `sfc=ubi=mipi=0`, divinus
+  не рестартовал; исправлена гонка повторного ENTER в
+  `isp3a_wait_exit`. Таймерный RTC-wake остаётся открытым (KI-086);
+  счётчик `ISP3X_ISP_FRAME_COUNT` (0x3FF) как метрика потока непригоден,
+  H1–H3 по кадрам заменяются ring/BAY3D.
   Статус: **исследование (2026-12-04)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
@@ -1429,8 +1434,13 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   yields `magic_ok=True` and READY/ENTER/POLL/RESUME records; during the
   sleep `ris=7287`, `ae=1725544044`, `lo=971744`, `hi=140752050`, and the
   AP was woken by the MCU (`ae_wakeup_mode=1`) — the read-only path and
-  handshake are confirmed.  The timed RTC wake remains open (KI-086), so
-  H1–H3 over a full 10–30 s sleep are still unconfirmed.  Status:
+  handshake are confirmed.  2026-12-05 R2 gate: `bench/isp3a_mcu_cycle.py`
+  10/10 PASS on the `ae_wakeup_mode=5` test mode (read-only 10 s →
+  AP_RESUME): 10.03–10.05 s sleeps, ring with `ris/ae/lodif/hidif`,
+  `sfc=ubi=mipi=0`, no divinus restart; the repeated-ENTER race in
+  `isp3a_wait_exit` was fixed.  The timed RTC wake remains open (KI-086);
+  `ISP3X_ISP_FRAME_COUNT` (0x3FF) is not usable as the stream metric, so
+  H1–H3 use the ring/BAY3D instead.  Status:
   **research (2026-12-04)**, never merged into `main`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS

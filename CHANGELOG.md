@@ -2010,6 +2010,22 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A R2: 10 циклов по 10 с — PASS (тестовый режим MCU).**
+  Добавлен `ae_wakeup_mode=5`: MCU держит read-only 10 с, пишет ring и
+  посылает AP_RESUME. Исправлена гонка повторного ENTER в
+  `isp3a_wait_exit` — на 2-м цикле AP мог потерять handshake. Новый
+  `bench/isp3a_mcu_cycle.py`: 10/10 PASS, сон 10.03–10.05 с, ring с
+  `ris/ae/lodif/hidif`, `sfc=ubi=mipi=0`, divinus не рестартовал.
+  RTC-wake (KI-086) остаётся открытым; режим 5 — стендовый хук, не
+  продуктовое пробуждение.
+- **ISP3A R2: 10 × 10 s cycles PASS (MCU test mode).**
+  Added `ae_wakeup_mode=5`: the MCU stays read-only for 10 s, writes the
+  ring and sends AP_RESUME.  Fixed the repeated-ENTER race in
+  `isp3a_wait_exit` (the AP could lose the handshake on the second cycle).
+  New `bench/isp3a_mcu_cycle.py`: 10/10 PASS, 10.03–10.05 s sleeps, ring
+  with `ris/ae/lodif/hidif`, `sfc=ubi=mipi=0`, no divinus restart.  The RTC
+  wake (KI-086) remains open; mode 5 is a bench hook, not the product wake.
+
 - **ISP3A: DDR-лог MCU (вариант C).**
   MCU пишет кольцо в reserved DDR `0x01660000` (1024 записи × 48 Б:
   seq/tick/state/ris/ae/awb/lodif/hidif/base/md) и сбрасывает D-cache
