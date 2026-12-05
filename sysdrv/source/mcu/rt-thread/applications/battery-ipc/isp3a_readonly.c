@@ -80,6 +80,12 @@ struct isp3a_stats {
     uint32_t hidif;
     uint32_t bay3d_en;
     uint32_t ae_ready;
+    /*
+     * RTC/GIC wake diagnostics (read-only): RTC_STATUS0[7:0],
+     * RTC_INT0_EN[7:0], GICD pending/enable for SPI 98.  The MCU only reads
+     * them; they are not ISP writes.
+     */
+    uint32_t dbg;
 };
 
 static struct MBOX_REG *isp3a_mbox = MBOX;
@@ -122,6 +128,16 @@ static void isp3a_read_stats(struct isp3a_stats *s)
     s->hidif_1 = RKISP_READ(ISP3X_BAY3D_HIDIF_STAT1);
     s->lodif = s->lodif_0 + s->lodif_1;
     s->hidif = s->hidif_0 + s->hidif_1;
+
+    /*
+     * RTC alarm / GIC SPI 98 wake diagnostics.  RTC_STATUS0 bit 4 is
+     * ALARM_INT_STATUS, RTC_INT0_EN should be 0xff when the alarm is armed.
+     * GICD_ISPENDR/ISENABLER for hwirq 98 (SPI 98 -> word 3, bit 2).
+     */
+    s->dbg = ((*(volatile uint32_t *)0xff1c0040) & 0xff) |
+             (((*(volatile uint32_t *)0xff1c0048) & 0xff) << 8) |
+             ((((*(volatile uint32_t *)0xff1f120c) >> 2) & 0x1) << 16) |
+             ((((*(volatile uint32_t *)0xff1f110c) >> 2) & 0x1) << 17);
 }
 
 /*
@@ -193,6 +209,7 @@ struct isp3a_log_entry {
     uint32_t base_hidif;
     uint32_t motion;
     uint32_t streak;
+    uint32_t dbg;
 };
 
 struct isp3a_log_ring {
@@ -247,6 +264,7 @@ static void isp3a_log_write(uint32_t state, const struct isp3a_stats *s,
     e->base_hidif = md ? md->base_hidif : 0;
     e->motion = (uint32_t)motion;
     e->streak = md ? md->streak : 0;
+    e->dbg = s ? s->dbg : 0;
 
     rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)e, sizeof(*e));
 

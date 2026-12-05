@@ -2010,6 +2010,29 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A RTC-wake: причина найдена, fallback опровергнут.**
+  MCU-ring (0x1660000) теперь пишет RTC_STATUS0/INT0_EN и GICD
+  enable/pending для SPI 98. Во время WFI: alarm сработал
+  (RTC_STATUS0 bit4=1, INT0_EN=0xff), но GICD 98 = 0/0; level-конфиг
+  GIC, `enable_irq_wake` без bypass, bypass вкл/выкл и батарейка RTC
+  (время переживает power cycle) не помогают. PMU-wake маска содержит
+  GPIO/timeout, `RV1106_PMU_WAKEUP_CPU_INT_EN` закомментирован: RTC не
+  является always-on/PMU wake-source. Драйверной правкой не решается;
+  нужен HW/PMU/secure-wake-line. Камера будится только MCU-детекцией
+  (ветка детекции продолжается). Заодно исправлен шаг ring-записи на
+  13 слов (52 Б).
+- **ISP3A RTC wake: root cause found, the fallback is refuted.**
+  The MCU DDR ring (0x1660000) now also records RTC_STATUS0/INT0_EN and
+  the GICD enable/pending for SPI 98.  During WFI the alarm fires
+  (RTC_STATUS0 bit4=1, INT0_EN=0xff), but GICD 98 = 0/0; a level GIC
+  config, `enable_irq_wake` without bypass, bypass on/off and the RTC
+  battery (time survives a power cycle) do not help.  The PMU wake mask
+  has GPIO/timeout and `RV1106_PMU_WAKEUP_CPU_INT_EN` is commented out:
+  the RTC is not an always-on/PMU wake source.  It cannot be fixed by a
+  driver tweak; it needs a HW/PMU/secure wake-line change.  The camera
+  wakes only by MCU detection (the detection branch continues).  The ring
+  record stride was fixed to 13 words (52 bytes).
+
 - **ISP3A R3: детекция движения во сне работает; продуктовая планка
   снята для режима детекции.**
   `bench/isp3a_motion.py`: AP в alwayson WFI, MCU по BAY3D LODIF/HIDIF

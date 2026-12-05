@@ -1367,8 +1367,15 @@
   GIC/PMU-wake линии. 2026-12-05: батарейка RTC подключена — время
   переживает power cycle (09:53 → 09:56), `power/wakeup=enabled`, alarm
   ставится и срабатывает (`alrm_time`), но AP из alwayson WFI всё равно
-  не выходит. Значит причина не в питании/ходе RTC, а в маршрутизации
-  RTC-wake через always-on GIC/PMU. Статус: **открыто (2026-12-05)**.
+  не выходит. Диагностика по MCU-ring (0x1660000): `RTC_STATUS0` bit4
+  (ALARM_INT_STATUS)=1, `RTC_INT0_EN=0xff`, но GICD enable/pending для
+  SPI 98 = 0/0; `enable_irq_wake` (без bypass), level-конфиг GIC и
+  bypass вкл/выкл не помогают. PMU-wake маска содержит GPIO/timeout,
+  `RV1106_PMU_WAKEUP_CPU_INT_EN` закомментирован: RTC не является
+  always-on/PMU wake-source в этой прошивке. RTC-fallback **опровергнут**:
+  нужен HW/PMU/secure-wake-line, драйверной правкой не решается.
+  Статус: **закрыто/опровергнуто (2026-12-05)**; камера будится только
+  MCU-детекцией, ветка детекции продолжается.
 
 ## English
 
@@ -1495,8 +1502,15 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   2026-12-05: the RTC battery is connected — the time survives a power
   cycle (09:53 → 09:56), `power/wakeup=enabled`, and the alarm is armed
   and fires (`alrm_time`), but the AP still does not leave the alwayson
-  WFI.  The cause is the RTC-wake routing through the always-on GIC/PMU,
-  not the RTC power or clock.  Status: **open (2026-12-05)**.
+  WFI.  MCU-ring diagnosis (0x1660000): `RTC_STATUS0` bit4
+  (ALARM_INT_STATUS)=1, `RTC_INT0_EN=0xff`, but GICD enable/pending for
+  SPI 98 = 0/0; `enable_irq_wake` (without bypass), a level GIC config
+  and bypass on/off do not help.  The PMU wake mask has GPIO/timeout and
+  `RV1106_PMU_WAKEUP_CPU_INT_EN` is commented out: the RTC is not an
+  always-on/PMU wake source in this firmware.  The RTC fallback is
+  **refuted**: it needs a HW/PMU/secure wake-line change, not a driver
+  tweak.  Status: **closed/refuted (2026-12-05)**; the camera wakes only
+  by MCU detection and the detection branch continues.
 
 ### Functional limitations
 

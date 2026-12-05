@@ -382,7 +382,7 @@ def wait_probe(transport, timeout=120.0):
 MCU_LOG_BASE = 0x01660000
 MCU_LOG_MAGIC = 0x4933414C
 MCU_LOG_ENTRIES = 1024
-MCU_LOG_ENTRY_WORDS = 12
+MCU_LOG_ENTRY_WORDS = 13
 
 
 def _ring_read_cmd(last=16):
@@ -396,12 +396,12 @@ def _ring_read_cmd(last=16):
         "echo RINGHDR:$M:$H:$T:$E; "
         "L=%d; C=$((H-T)); [ $C -lt $L ] && L=$C; i=0; "
         "while [ $i -lt $L ]; do "
-        "s=$((H-1-i)); o=$((A+32+(s%%%d)*48)); "
+        "s=$((H-1-i)); o=$((A+32+(s%%%d)*%d)); "
         "echo -n RINGE:$s; j=0; "
         "while [ $j -lt %d ]; do "
         "echo -n :$(devmem $((o+j*4)) 32); j=$((j+1)); done; echo; "
         "i=$((i+1)); done"
-    ) % (last, MCU_LOG_ENTRIES, MCU_LOG_ENTRY_WORDS)
+    ) % (last, MCU_LOG_ENTRIES, MCU_LOG_ENTRY_WORDS * 4)
 
 
 def read_mcu_ring(transport, last=16):
@@ -448,6 +448,11 @@ def read_mcu_ring(transport, last=16):
                 "base_hidif": words[9],
                 "motion": words[10],
                 "streak": words[11],
+                "dbg": words[12],
+                "rtc_status0": (words[12] or 0) & 0xFF,
+                "rtc_int0": ((words[12] or 0) >> 8) & 0xFF,
+                "gic_pend98": ((words[12] or 0) >> 16) & 1,
+                "gic_en98": ((words[12] or 0) >> 17) & 1,
             })
 
     return {

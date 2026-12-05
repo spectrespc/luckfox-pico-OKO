@@ -631,6 +631,20 @@ static void gic_irq_en(int irq)
 	dsb(sy);
 }
 
+/*
+ * The RTC alarm line is level-high (DTS IRQ_TYPE_LEVEL_HIGH).  gic_irq_en()
+ * programs every line as edge, which loses the alarm when it was already
+ * high before WFI (the divinus heartbeat often fires during the suspend
+ * entry) and gic_irq_clear_pending() then drops the only pending edge.
+ * Program the RTC line as level so the high line keeps the CPU awake.
+ */
+static void gic_irq_set_level(int irq)
+{
+	writel_clrset_bits(0x3 << (irq % 16 * 2), 0x0,
+			   gicd_base + GIC_DIST_CONFIG + (irq >> 4 << 2));
+	dsb(sy);
+}
+
 static void gic_irq_clear_pending(int irq)
 {
 	writel_relaxed(BIT(irq % 32),
@@ -796,6 +810,7 @@ static int rv1106_suspend_enter_alwayson(void)
 	if (READ_ONCE(oko_aov_alwayson_nomcu)) {
 		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
 		gic_irq_en(RV1106_RTC_ALARM_IRQ);
+		gic_irq_set_level(RV1106_RTC_ALARM_IRQ);
 		rkpm_printstr("-ao-nomcu-wfi-\n");
 		cpu_do_idle();
 		rkpm_printstr("-ao-nomcu-wake-\n");
@@ -882,6 +897,7 @@ static int rv1106_suspend_enter_alwayson(void)
 	/* RTC is the fallback wake when the MCU sees no motion. */
 	gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
 	gic_irq_en(RV1106_RTC_ALARM_IRQ);
+	gic_irq_set_level(RV1106_RTC_ALARM_IRQ);
 	rkpm_printstr("-ao-wfi-\n");
 	cpu_do_idle();
 	gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);

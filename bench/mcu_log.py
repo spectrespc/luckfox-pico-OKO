@@ -48,12 +48,14 @@ def main():
              header.get("tail"), header.get("entries")))
     for entry in ring.get("entries", []):
         print("%6s %-8s t=%-10s ris=%s ae=%s awb=%s lo=%s hi=%s "
-              "base=%s/%s md=%s streak=%s"
+              "base=%s/%s md=%s streak=%s rtc=%02x int=%02x gic=%s/%s"
               % (entry["seq"], core.STATES.get(entry["state"], "?"),
                  entry["tick"], entry["ris"], entry["ae_mean"],
                  entry["awb_sum"], entry["lodif"], entry["hidif"],
                  entry["base_lodif"], entry["base_hidif"],
-                 entry["motion"], entry["streak"]))
+                 entry["motion"], entry["streak"],
+                 entry["rtc_status0"], entry["rtc_int0"],
+                 entry["gic_pend98"], entry["gic_en98"]))
     print("saved: %s" % path)
     return 0
 
