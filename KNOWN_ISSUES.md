@@ -1323,8 +1323,12 @@
   не рестартовал; исправлена гонка повторного ENTER в
   `isp3a_wait_exit`. Таймерный RTC-wake остаётся открытым (KI-086);
   счётчик `ISP3X_ISP_FRAME_COUNT` (0x3FF) как метрика потока непригоден,
-  H1–H3 по кадрам заменяются ring/BAY3D.
-  Статус: **исследование (2026-12-04)**, в `main` не мержится.
+  H1–H3 по кадрам заменяются ring/BAY3D. 2026-12-05 R4: INA3221 CH3 на
+  3 циклах по 10 с — полка сна p10/p50 164–187 мА (min 136.8), awake
+  237–253 мА; стоп-порог >150 мА превышен. Ветка **закрыта (NO-GO по
+  энергии)**: R1/R2 технически прошли, но keep-media ≈0.8 Вт против
+  proxy 57.7 мА и планки 80 мА; R3-motion не запускался.
+  Статус: **исследование закрыто (2026-12-05)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
   free-space fixup.**
@@ -1440,8 +1444,13 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   `sfc=ubi=mipi=0`, no divinus restart; the repeated-ENTER race in
   `isp3a_wait_exit` was fixed.  The timed RTC wake remains open (KI-086);
   `ISP3X_ISP_FRAME_COUNT` (0x3FF) is not usable as the stream metric, so
-  H1–H3 use the ring/BAY3D instead.  Status:
-  **research (2026-12-04)**, never merged into `main`.
+  H1–H3 use the ring/BAY3D instead.  2026-12-05 R4: INA3221 CH3 over
+  3 × 10 s cycles — sleep shelf p10/p50 164–187 mA (min 136.8), awake
+  237–253 mA; the >150 mA stop threshold is exceeded.  The branch is
+  **closed (energy NO-GO)**: R1/R2 passed technically, but keep-media is
+  ~0.8 W versus the 57.7 mA proxy and the 80 mA bar; the R3 motion run
+  was not started.  Status: **research closed (2026-12-05)**, never
+  merged into `main`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
   free-space fixup.**
