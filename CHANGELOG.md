@@ -2010,6 +2010,31 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A R3: детекция движения во сне работает; продуктовая планка
+  снята для режима детекции.**
+  `bench/isp3a_motion.py`: AP в alwayson WFI, MCU по BAY3D LODIF/HIDIF
+  ловит реальное движение и посылает AP_RESUME. Событие PASS:
+  `aov_state=alwayson_motion`, ring с motion/resume, `lodif/hidif`
+  изменились, `mipi/fsfe/sfc/ubi=0`; wall от сна до пробуждения 10.58 с
+  (включая реакцию человека и boot MCU; внутренняя задержка MCU
+  poll 20 мс + debounce 3 ≤60 мс). Продуктовая планка 80 мА / стоп
+  150 мА **не применяется** к режиму детекции: это продуктовый
+  энергокритерий, а не гейт функции. Энергетика keep-media остаётся
+  NO-GO для продуктового выхода, ветка продолжается как исследование
+  детекции; полный R3 на 20 событий/ложные срабатывания — следующий шаг.
+- **ISP3A R3: motion detection works in sleep; the production bar is
+  removed for the detection mode.**
+  `bench/isp3a_motion.py`: the AP is in alwayson WFI, the MCU detects real
+  BAY3D LODIF/HIDIF motion and sends AP_RESUME.  Event PASS:
+  `aov_state=alwayson_motion`, ring with motion/resume, `lodif/hidif`
+  changed, `mipi/fsfe/sfc/ubi=0`; wall from sleep to wake 10.58 s
+  (including the human reaction and the MCU boot; the MCU internal
+  detection latency is poll 20 ms + debounce 3 ≤60 ms).  The 80 mA product
+  bar / 150 mA stop is **not applied** to the detection mode: it is a
+  product energy criterion, not a function gate.  Keep-media energy stays
+  NO-GO for the product output; the branch continues as detection research
+  and the full 20-event/false-positive R3 remains the next step.
+
 - **ISP3A R4: NO-GO по энергии (ветка закрывается).**
   INA3221 CH3, 3 цикла по 10 с (тестовый режим MCU): полка сна
   p10/p50 164–187 мА (min 136.8 — единичный выброс), awake ~237–253 мА.

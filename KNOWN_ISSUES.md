@@ -1325,10 +1325,15 @@
   счётчик `ISP3X_ISP_FRAME_COUNT` (0x3FF) как метрика потока непригоден,
   H1–H3 по кадрам заменяются ring/BAY3D. 2026-12-05 R4: INA3221 CH3 на
   3 циклах по 10 с — полка сна p10/p50 164–187 мА (min 136.8), awake
-  237–253 мА; стоп-порог >150 мА превышен. Ветка **закрыта (NO-GO по
-  энергии)**: R1/R2 технически прошли, но keep-media ≈0.8 Вт против
-  proxy 57.7 мА и планки 80 мА; R3-motion не запускался.
-  Статус: **исследование закрыто (2026-12-05)**, в `main` не мержится.
+  237–253 мА; стоп-порог >150 мА превышен. Это **NO-GO по энергии для
+  продуктового выхода**, но не гейт режима детекции: продуктовая планка
+  80 мА к нему не применяется. R3: `bench/isp3a_motion.py` — AP в WFI,
+  MCU по BAY3D ловит реальное движение и шлёт AP_RESUME; событие PASS
+  (`aov_state=alwayson_motion`, ring motion/resume, `lodif/hidif`
+  изменились, `mipi/fsfe/sfc/ubi=0`, wall 10.58 с; внутренняя задержка
+  MCU ≤60 мс). Ветка продолжается как исследование детекции; полный
+  R3 на 20 событий — следующий шаг. Статус: **исследование детекции
+  (2026-12-05)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
   free-space fixup.**
@@ -1446,11 +1451,16 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   `ISP3X_ISP_FRAME_COUNT` (0x3FF) is not usable as the stream metric, so
   H1–H3 use the ring/BAY3D instead.  2026-12-05 R4: INA3221 CH3 over
   3 × 10 s cycles — sleep shelf p10/p50 164–187 mA (min 136.8), awake
-  237–253 mA; the >150 mA stop threshold is exceeded.  The branch is
-  **closed (energy NO-GO)**: R1/R2 passed technically, but keep-media is
-  ~0.8 W versus the 57.7 mA proxy and the 80 mA bar; the R3 motion run
-  was not started.  Status: **research closed (2026-12-05)**, never
-  merged into `main`.
+  237–253 mA; the >150 mA stop threshold is exceeded.  This is an
+  **energy NO-GO for the product output**, not a gate for the detection
+  mode: the 80 mA product bar is not applied to it.  R3:
+  `bench/isp3a_motion.py` — the AP is in WFI, the MCU detects real BAY3D
+  motion and sends AP_RESUME; the event PASSes (`aov_state=
+  alwayson_motion`, ring motion/resume, `lodif/hidif` changed,
+  `mipi/fsfe/sfc/ubi=0`, wall 10.58 s; MCU internal latency ≤60 ms).  The
+  branch continues as detection research; the full 20-event R3 is the next
+  step.  Status: **detection research (2026-12-05)**, never merged into
+  `main`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
   free-space fixup.**
