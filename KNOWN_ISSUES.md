@@ -1350,7 +1350,11 @@
   значит проблема в маршрутизации RTC-wake через always-on GIC/PMU, а не в
   самом RTC. RTC-fallback для R1/R2/R3 пока непригоден; альтернативы —
   MCU mailbox motion wake, GPIO/кнопка или отдельная проверка
-  GIC/PMU-wake линии. Статус: **открыто (2026-12-05)**.
+  GIC/PMU-wake линии. 2026-12-05: батарейка RTC подключена — время
+  переживает power cycle (09:53 → 09:56), `power/wakeup=enabled`, alarm
+  ставится и срабатывает (`alrm_time`), но AP из alwayson WFI всё равно
+  не выходит. Значит причина не в питании/ходе RTC, а в маршрутизации
+  RTC-wake через always-on GIC/PMU. Статус: **открыто (2026-12-05)**.
 
 ## English
 
@@ -1459,7 +1463,11 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   the RTC-wake routing through the always-on GIC/PMU, not the RTC itself.
   The RTC fallback is not usable for R1/R2/R3 yet; alternatives are the MCU
   mailbox motion wake, a GPIO/key, or a dedicated GIC/PMU wake-line check.
-  Status: **open (2026-12-05)**.
+  2026-12-05: the RTC battery is connected — the time survives a power
+  cycle (09:53 → 09:56), `power/wakeup=enabled`, and the alarm is armed
+  and fires (`alrm_time`), but the AP still does not leave the alwayson
+  WFI.  The cause is the RTC-wake routing through the always-on GIC/PMU,
+  not the RTC power or clock.  Status: **open (2026-12-05)**.
 
 ### Functional limitations
 
