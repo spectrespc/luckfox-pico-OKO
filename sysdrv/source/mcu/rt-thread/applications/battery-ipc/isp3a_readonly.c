@@ -155,6 +155,103 @@ struct isp3a_md_state {
     uint32_t streak;
 };
 
+/*
+ * Variant C: a structured log ring in reserved DDR (see the AOV DTS
+ * isp3a-log@1660000).  The MCU writes one entry per poll while the AP is in
+ * WFI; the AP reads it with /dev/mem after resume.  This is independent of
+ * UART2, which the AP Linux driver owns, and does not wake the AP.
+ */
+#define ISP3A_LOG_ADDR          0x01660000
+#define ISP3A_LOG_MAGIC         0x4933414c /* "I3AL" */
+#define ISP3A_LOG_ENTRIES       1024
+
+#define ISP3A_LOG_READY         1
+#define ISP3A_LOG_ENTER         2
+#define ISP3A_LOG_POLL          3
+#define ISP3A_LOG_RESUME        4
+#define ISP3A_LOG_EXIT          5
+#define ISP3A_LOG_TIMEOUT       6
+
+struct isp3a_log_entry {
+    uint32_t seq;
+    uint32_t tick;
+    uint32_t state;
+    uint32_t ris;
+    uint32_t ae_mean;
+    uint32_t awb_sum;
+    uint32_t lodif;
+    uint32_t hidif;
+    uint32_t base_lodif;
+    uint32_t base_hidif;
+    uint32_t motion;
+    uint32_t streak;
+};
+
+struct isp3a_log_ring {
+    uint32_t magic;
+    uint32_t head;
+    uint32_t tail;
+    uint32_t entries;
+    uint32_t dropped;
+    uint32_t pad[3];
+    struct isp3a_log_entry e[ISP3A_LOG_ENTRIES];
+};
+
+static volatile struct isp3a_log_ring *const isp3a_ring =
+    (volatile struct isp3a_log_ring *)ISP3A_LOG_ADDR;
+
+static void isp3a_log_init(void)
+{
+    if (isp3a_ring->magic == ISP3A_LOG_MAGIC)
+        return;
+
+    isp3a_ring->entries = ISP3A_LOG_ENTRIES;
+    isp3a_ring->head = 0;
+    isp3a_ring->tail = 0;
+    isp3a_ring->dropped = 0;
+    isp3a_ring->magic = ISP3A_LOG_MAGIC;
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)&isp3a_ring->magic,
+                         sizeof(isp3a_ring->magic) + sizeof(isp3a_ring->head) +
+                         sizeof(isp3a_ring->tail) + sizeof(isp3a_ring->entries) +
+                         sizeof(isp3a_ring->dropped));
+}
+
+static void isp3a_log_write(uint32_t state, const struct isp3a_stats *s,
+                            const struct isp3a_md_state *md, int motion)
+{
+    struct isp3a_log_entry *e;
+    uint32_t idx;
+
+    if (isp3a_ring->magic != ISP3A_LOG_MAGIC)
+        isp3a_log_init();
+
+    idx = isp3a_ring->head % isp3a_ring->entries;
+    e = (struct isp3a_log_entry *)&isp3a_ring->e[idx];
+    e->seq = isp3a_ring->head;
+    e->tick = rt_tick_get();
+    e->state = state;
+    e->ris = s ? s->ris : 0;
+    e->ae_mean = s ? s->ae_mean : 0;
+    e->awb_sum = s ? s->awb_sum : 0;
+    e->lodif = s ? s->lodif : 0;
+    e->hidif = s ? s->hidif : 0;
+    e->base_lodif = md ? md->base_lodif : 0;
+    e->base_hidif = md ? md->base_hidif : 0;
+    e->motion = (uint32_t)motion;
+    e->streak = md ? md->streak : 0;
+
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)e, sizeof(*e));
+
+    isp3a_ring->head++;
+    if (isp3a_ring->head - isp3a_ring->tail > isp3a_ring->entries) {
+        isp3a_ring->tail = isp3a_ring->head - isp3a_ring->entries;
+        isp3a_ring->dropped++;
+    }
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)&isp3a_ring->head,
+                         sizeof(isp3a_ring->head) + sizeof(isp3a_ring->tail) +
+                         sizeof(isp3a_ring->dropped));
+}
+
 static int isp3a_md_update(struct isp3a_md_state *md,
                            const struct isp3a_stats *s)
 {
@@ -228,6 +325,7 @@ static void isp3a_wait_exit(void)
         waited += 10;
     }
 
+    isp3a_log_write(ISP3A_LOG_TIMEOUT, NULL, NULL, 0);
     rt_kprintf("isp3a: exit timeout\n");
 }
 
@@ -250,6 +348,8 @@ static rt_err_t isp3a_readonly_loop(void)
     }
     isp3a_mbox->B2A_INTEN |= BIT(isp3a_mbox_chn);
     isp3a_send_cmd(CMD_MCU_ALWAYSON_READY);
+    isp3a_log_init();
+    isp3a_log_write(ISP3A_LOG_READY, NULL, NULL, 0);
     rt_kprintf("isp3a: ready\n");
 
     for (;;) {
@@ -262,6 +362,7 @@ static rt_err_t isp3a_readonly_loop(void)
         }
 
         rt_kprintf("isp3a: enter\n");
+        isp3a_log_write(ISP3A_LOG_ENTER, NULL, NULL, 0);
         memset(&md, 0, sizeof(md));
 
         /*
@@ -275,6 +376,7 @@ static rt_err_t isp3a_readonly_loop(void)
 
             if (isp3a_take_cmd(&cmd)) {
                 if (cmd == CMD_AP_ALWAYSON_EXIT) {
+                    isp3a_log_write(ISP3A_LOG_EXIT, &stats, &md, 0);
                     rt_kprintf("isp3a: exit\n");
                     break;
                 }
@@ -286,6 +388,7 @@ static rt_err_t isp3a_readonly_loop(void)
             isp3a_read_stats(&stats);
             isp3a_publish_2a(&stats);
             motion = isp3a_md_update(&md, &stats);
+            isp3a_log_write(ISP3A_LOG_POLL, &stats, &md, motion);
 
             if (++log_div >= 2) {
                 log_div = 0;
@@ -306,6 +409,7 @@ static rt_err_t isp3a_readonly_loop(void)
                 motion = 1;
 
             if (motion) {
+                isp3a_log_write(ISP3A_LOG_RESUME, &stats, &md, 1);
                 rt_kprintf("isp3a: motion, resume\n");
                 isp3a_send_cmd(CMD_AP_RESUME);
                 isp3a_wait_exit();

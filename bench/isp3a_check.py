@@ -377,6 +377,89 @@ def wait_probe(transport, timeout=120.0):
 # Measurement
 
 
+MCU_LOG_BASE = 0x01660000
+MCU_LOG_MAGIC = 0x4933414C
+MCU_LOG_ENTRIES = 1024
+MCU_LOG_ENTRY_WORDS = 12
+
+
+def _ring_read_cmd(last=16):
+    """Shell loop that dumps the last `last` MCU ring entries via devmem.
+
+    Kept compact: the DUT telnet line limit is ~1 KiB.
+    """
+    return (
+        "A=0x1660000; M=$(devmem $A 32); H=$(devmem $((A+4)) 32); "
+        "T=$(devmem $((A+8)) 32); E=$(devmem $((A+12)) 32); "
+        "echo RINGHDR:$M:$H:$T:$E; "
+        "L=%d; C=$((H-T)); [ $C -lt $L ] && L=$C; i=0; "
+        "while [ $i -lt $L ]; do "
+        "s=$((H-1-i)); o=$((A+32+(s%%%d)*48)); "
+        "echo -n RINGE:$s; j=0; "
+        "while [ $j -lt %d ]; do "
+        "echo -n :$(devmem $((o+j*4)) 32); j=$((j+1)); done; echo; "
+        "i=$((i+1)); done"
+    ) % (last, MCU_LOG_ENTRIES, MCU_LOG_ENTRY_WORDS)
+
+
+def read_mcu_ring(transport, last=16):
+    """Read and decode the MCU DDR ring written by isp3a_readonly.c."""
+    try:
+        text = run_once(transport, _ring_read_cmd(last), timeout=60.0)
+    except Exception as err:  # noqa: BLE001
+        return {"error": str(err)}
+
+    header = None
+    entries = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("RINGHDR:"):
+            parts = line.split(":")
+            if len(parts) == 5:
+                header = {
+                    "magic": parse_hex(parts[1]),
+                    "head": parse_hex(parts[2]),
+                    "tail": parse_hex(parts[3]),
+                    "entries": parse_hex(parts[4]),
+                }
+        elif line.startswith("RINGE:"):
+            parts = line.split(":")
+            if len(parts) != 2 + MCU_LOG_ENTRY_WORDS:
+                continue
+            try:
+                seq = int(parts[1])
+            except ValueError:
+                continue
+            words = [parse_hex(item) for item in parts[2:]]
+            # The entry is seq,tick,state,ris,ae,awb,lo,hi,
+            # base_lo,base_hi,motion,streak.
+            entries.append({
+                "seq": words[0] if words[0] is not None else seq,
+                "tick": words[1],
+                "state": words[2],
+                "ris": words[3],
+                "ae_mean": words[4],
+                "awb_sum": words[5],
+                "lodif": words[6],
+                "hidif": words[7],
+                "base_lodif": words[8],
+                "base_hidif": words[9],
+                "motion": words[10],
+                "streak": words[11],
+            })
+
+    return {
+        "header": header,
+        "magic_ok": bool(header and header.get("magic") == MCU_LOG_MAGIC),
+        "entries": entries,
+    }
+
+
+STATES = {
+    1: "ready", 2: "enter", 3: "poll", 4: "resume", 5: "exit", 6: "timeout",
+}
+
+
 def cpu_busy(probe):
     if probe.get("cpu_user") is None:
         return None
@@ -453,6 +536,7 @@ def run_cycle(transport, args, index, pre=None):
     # Second sample 0.5 s later: the frame counter must keep moving.
     time.sleep(0.5)
     post2 = probe_once(transport)
+    mcu_ring = read_mcu_ring(transport, last=16)
 
     pid_ok = (pre.get("divinus_pid") == post.get("divinus_pid")
               and post.get("divinus_pid") is not None)
@@ -528,6 +612,7 @@ def run_cycle(transport, args, index, pre=None):
         "divinus_pid": post.get("divinus_pid"),
         "pre": pre,
         "post": post,
+        "mcu_ring": mcu_ring,
     }
     return cycle
 
@@ -545,6 +630,16 @@ def render_report(run):
                  % (run["seconds"], run["cycles"], run["fps"]))
     lines.append("- verdict: **%s**" % ("PASS" if run["pass"] else "FAIL"))
     lines.append("")
+    for cycle in run["cycles"]:
+        ring = cycle.get("mcu_ring") or {}
+        entries = ring.get("entries") or []
+        states = ",".join(STATES.get(entry.get("state"), "?")
+                          for entry in entries[-4:])
+        lines.append("MCU ring: magic_ok=%s head=%s tail=%s states=%s"
+                     % (ring.get("magic_ok"),
+                        (ring.get("header") or {}).get("head"),
+                        (ring.get("header") or {}).get("tail"),
+                        states or "none"))
     lines.append("| # | pass | sleep s | frames | min | ris pre/post | busy | errors |")
     lines.append("|---|---|---|---|---|---|---|---|")
     for cycle in run["cycles"]:

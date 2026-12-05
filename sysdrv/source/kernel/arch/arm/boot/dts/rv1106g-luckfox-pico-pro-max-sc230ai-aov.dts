@@ -54,6 +54,13 @@
 		oko_mcu_isp: isp@1060000 {
 			reg = <0x01060000 0x00600000>;
 		};
+
+		/* ISP3A read-only MCU log ring (variant C): 64 KiB after the MCU
+		 * ISP buffers.  The MCU writes entries while the AP is in WFI; the
+		 * AP reads them with /dev/mem after resume. */
+		oko_isp3a_log: log@1660000 {
+			reg = <0x01660000 0x00010000>;
+		};
 	};
 };
 

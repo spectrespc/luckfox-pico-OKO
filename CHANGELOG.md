@@ -2010,6 +2010,26 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A: DDR-лог MCU (вариант C).**
+  MCU пишет кольцо в reserved DDR `0x01660000` (1024 записи × 48 Б:
+  seq/tick/state/ris/ae/awb/lodif/hidif/base/md) и сбрасывает D-cache
+  (`rt_hw_cpu_dcache_ops(FLUSH)`); AP читает через `/dev/mem`. Добавлены
+  `bench/mcu_log.py` и чтение ring в `bench/isp3a_check.py`. Проверено на
+  стенде: `magic_ok=True`, записи READY/ENTER/POLL/RESUME, во сне
+  прочитаны `ris=7287`, `ae=1725544044`, `lo=971744`, `hi=140752050`;
+  AP разбужен MCU (`ae_wakeup_mode=1`). RTC-wake остаётся открытым
+  (KI-086), вариант B не потребовался.
+- **ISP3A: MCU DDR log ring (variant C).**
+  The MCU writes a ring in reserved DDR `0x01660000` (1024 × 48-byte
+  records: seq/tick/state/ris/ae/awb/lodif/hidif/base/md) and flushes the
+  D-cache (`rt_hw_cpu_dcache_ops(FLUSH)`); the AP reads it through
+  `/dev/mem`.  Added `bench/mcu_log.py` and the ring dump in
+  `bench/isp3a_check.py`.  Bench result: `magic_ok=True`, READY/ENTER/
+  POLL/RESUME records, and during the sleep `ris=7287`,
+  `ae=1725544044`, `lo=971744`, `hi=140752050`; the AP was woken by the
+  MCU (`ae_wakeup_mode=1`).  RTC wake remains open (KI-086); variant B was
+  not needed.
+
 - **ISP3A: попытка RTC-wake в alwayson (KI-086).**
   В `rv1106_suspend_enter_alwayson()` добавлены `gic_irq_en(98)`/
   `gic_irq_clear_pending(98)` для RTC (GIC_SPI 98), в AOV-DTS —

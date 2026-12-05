@@ -1312,7 +1312,13 @@
   U-Boot TFTP, плата грузится. Manual alwayson: divinus пишет
   `[sleep] AOV alwayson mode armed (RTC watchdog 10 s)`, но AP не
   просыпается по RTC и остаётся в WFI (power cycle); read-only логи MCU
-  на AP-UART не видны. R2-статистика 3A во сне не подтверждена.
+  на AP-UART не видны. 2026-12-05: вариант C (DDR-кольцо MCU
+  `0x01660000`, dcache flush, `bench/mcu_log.py`) даёт `magic_ok=True` и
+  записи READY/ENTER/POLL/RESUME; во сне прочитаны `ris=7287`,
+  `ae=1725544044`, `lo=971744`, `hi=140752050`, AP разбужен MCU
+  (`ae_wakeup_mode=1`) — read-only тракт и handshake подтверждены.
+  Таймерный RTC-wake остаётся открытым (KI-086), поэтому H1–H3 по
+  полному 10–30-с сну ещё не подтверждены.
   Статус: **исследование (2026-12-04)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
@@ -1414,9 +1420,14 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   over U-Boot TFTP and the board boots.  In a manual alwayson run divinus
   writes `[sleep] AOV alwayson mode armed (RTC watchdog 10 s)` but the AP
   does not wake on the RTC and stays in WFI (power cycle); the MCU
-  read-only logs are not visible on the AP UART, so the R2 3A statistics
-  across sleep are not confirmed.  Status: **research (2026-12-04)**,
-  never merged into `main`.
+  read-only logs are not visible on the AP UART.  2026-12-05: variant C
+  (the MCU DDR ring at `0x01660000`, dcache flush, `bench/mcu_log.py`)
+  yields `magic_ok=True` and READY/ENTER/POLL/RESUME records; during the
+  sleep `ris=7287`, `ae=1725544044`, `lo=971744`, `hi=140752050`, and the
+  AP was woken by the MCU (`ae_wakeup_mode=1`) — the read-only path and
+  handshake are confirmed.  The timed RTC wake remains open (KI-086), so
+  H1–H3 over a full 10–30 s sleep are still unconfirmed.  Status:
+  **research (2026-12-04)**, never merged into `main`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
   free-space fixup.**
