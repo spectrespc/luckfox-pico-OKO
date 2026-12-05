@@ -2010,6 +2010,25 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A R4: NO-GO по энергии (ветка закрывается).**
+  INA3221 CH3, 3 цикла по 10 с (тестовый режим MCU): полка сна
+  p10/p50 164–187 мА (min 136.8 — единичный выброс), awake ~237–253 мА.
+  Стоп-порог плана >150 мА превышен; keep-media (AP+ISP+DDR+CSI+sensor)
+  ≈0.8 Вт против proxy 57.7 мА. R1/R2 технически прошли (keep-media
+  10 с, read-only ring, 10/10), но продуктовая планка 80 мА
+  недостижима: ветка закрыта как неэнергетически состоятельная,
+  R3-motion не запускался. `bench/isp3a_power.py` — фазовая
+  INA-обвязка.
+- **ISP3A R4: energy NO-GO (the branch is closed).**
+  INA3221 CH3, 3 × 10 s cycles (MCU test mode): sleep shelf p10/p50
+  164–187 mA (a single 136.8 mA outlier), awake ~237–253 mA.  The plan's
+  >150 mA stop threshold is exceeded; keep-media (AP+ISP+DDR+CSI+sensor)
+  is ~0.8 W versus the 57.7 mA proxy.  R1/R2 passed technically
+  (10 s keep-media, read-only ring, 10/10), but the 80 mA product bar is
+  out of reach: the branch is closed as not energy-competitive and the
+  R3 motion run was not started.  `bench/isp3a_power.py` is the phased
+  INA harness.
+
 - **ISP3A R2: 10 циклов по 10 с — PASS (тестовый режим MCU).**
   Добавлен `ae_wakeup_mode=5`: MCU держит read-only 10 с, пишет ring и
   посылает AP_RESUME. Исправлена гонка повторного ENTER в

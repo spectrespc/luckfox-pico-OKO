@@ -80,9 +80,13 @@ def cleanup(t):
         pass
 
 
-def cycle(t, n, args):
+def cycle(t, n, args, phase=None):
+    if phase:
+        phase("pre")
     run(t, "devmem 0x%x 32 %d" % (META_AE_MODE, DELAY_MODE))
     pre = core.probe_once(t)
+    if phase:
+        phase("sleep")
     try:
         run(t, "sync; echo mem > /sys/power/state", timeout=6.0)
     except Exception:  # noqa: BLE001
@@ -95,6 +99,8 @@ def cycle(t, n, args):
     if up_at is None:
         return {"n": n, "pass": False, "error": "no resume observed"}
 
+    if phase:
+        phase("post")
     post = core.probe_once(t)
     ring = core.read_mcu_ring(t, last=32)
     entries = ring.get("entries") or []
