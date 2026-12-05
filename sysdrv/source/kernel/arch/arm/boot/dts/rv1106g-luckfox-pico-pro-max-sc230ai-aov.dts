@@ -90,3 +90,14 @@
 	aov-reserved;
 	status = "okay";
 };
+
+/*
+ * R1 alwayson RTC wake: the RTC is the only wake source when the MCU is not
+ * used.  The default rockchip-rtc suspend path clamps the RTC pins and trims
+ * the clock, which stops the alarm from reaching the always-on domain; the
+ * driver's bypass property keeps the RTC running.  The GIC line is enabled
+ * explicitly in rv1106_suspend_enter_alwayson() instead of enable_irq_wake.
+ */
+&rtc {
+	rockchip,rtc-suspend-bypass;
+};

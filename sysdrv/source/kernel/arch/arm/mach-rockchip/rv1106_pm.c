@@ -742,6 +742,14 @@ static int hpmcu_fast_wkup(void)
 static void clock_suspend(void);
 static void clock_resume(void);
 
+/*
+ * RTC alarm GIC line: the DTS rtc@ff1c0000 uses <GIC_SPI 98>, i.e. hwirq 98
+ * (Linux IRQ 130).  suspend_device_irqs() masks it, so the alwayson WFI
+ * path must re-enable the distributor line just like the mailbox line;
+ * the RTC driver only marks it as a wake IRQ in its .suspend callback.
+ */
+#define RV1106_RTC_ALARM_IRQ	98
+
 static bool hpmcu_alwayson_armed;
 
 static void hpmcu_start_alwayson(void)
@@ -786,9 +794,12 @@ static int rv1106_suspend_enter_alwayson(void)
 	 * state is kept exactly like the MCU branch.
 	 */
 	if (READ_ONCE(oko_aov_alwayson_nomcu)) {
+		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
+		gic_irq_en(RV1106_RTC_ALARM_IRQ);
 		rkpm_printstr("-ao-nomcu-wfi-\n");
 		cpu_do_idle();
 		rkpm_printstr("-ao-nomcu-wake-\n");
+		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
 		oko_aov_set_state(OKO_AOV_ALWAYSON_HEARTBEAT);
 		rkpm_printstr("-ao-keep-clocks-\n");
 		return 0;
@@ -868,8 +879,12 @@ static int rv1106_suspend_enter_alwayson(void)
 	rkpm_printstr("\n");
 	oko_aov_set_state(OKO_AOV_ARMED);
 
+	/* RTC is the fallback wake when the MCU sees no motion. */
+	gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
+	gic_irq_en(RV1106_RTC_ALARM_IRQ);
 	rkpm_printstr("-ao-wfi-\n");
 	cpu_do_idle();
+	gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
 	rkpm_printstr("-ao-wake-");
 	rkpm_printhex(readl(mbox_base + RV1106_MBOX_B2A_STATUS));
 	rkpm_printstr("-");

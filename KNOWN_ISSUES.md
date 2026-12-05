@@ -1332,6 +1332,20 @@
   buildroot-target, не только fixup. Статус: **открыто (обход применён
   на стенде)**.
 
+- **KI-086. Alwayson WFI: RTC-alarm не будит AP.**
+  Для R1 RTC выставлен как wake-source: alarm пишется в
+  `/sys/class/rtc/rtc0/wakealarm` (проверено: `alrm_time` +60 с,
+  `alarm_IRQ: yes`), в `rv1106_suspend_enter_alwayson()` добавлены
+  `gic_irq_en(98)`/`gic_irq_clear_pending(98)` для RTC (GIC_SPI 98), в
+  AOV-DTS — `rockchip,rtc-suspend-bypass`, чтобы suspend не клампил RTC.
+  AP всё равно не просыпается: после `-ao-nomcu-wfi-` (и MCU-варианта)
+  порты закрыты, alarm не выводит AP из WFI, нужен power cycle. В
+  нормальном режиме IRQ RTC работает (`Alarm by: rockchip_rtc_alarm_irq`),
+  значит проблема в маршрутизации RTC-wake через always-on GIC/PMU, а не в
+  самом RTC. RTC-fallback для R1/R2/R3 пока непригоден; альтернативы —
+  MCU mailbox motion wake, GPIO/кнопка или отдельная проверка
+  GIC/PMU-wake линии. Статус: **открыто (2026-12-05)**.
+
 ## English
 
 Updated: `2026-11-24`. This file lists open problems, confirmed limitations and
@@ -1420,6 +1434,21 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   main (NFS) rootfs written as `rootfs-main-busybox.img`.  The remaining
   issue is the buildroot target content/init, not only the fixup. Status:
   **open (workaround applied on the bench)**.
+
+- **KI-086. Alwayson WFI: the RTC alarm does not wake the AP.**
+  For R1 the RTC is set as a wake source: the alarm is written to
+  `/sys/class/rtc/rtc0/wakealarm` (verified `alrm_time` +60 s,
+  `alarm_IRQ: yes`), `rv1106_suspend_enter_alwayson()` now calls
+  `gic_irq_en(98)`/`gic_irq_clear_pending(98)` for the RTC (GIC_SPI 98),
+  and the AOV DTS sets `rockchip,rtc-suspend-bypass` so the RTC suspend
+  does not clamp the RTC.  The AP still does not wake: after
+  `-ao-nomcu-wfi-` (and the MCU variant) the ports stay closed, the alarm
+  does not leave WFI, and a power cycle is required.  The RTC IRQ works in
+  normal operation (`Alarm by: rockchip_rtc_alarm_irq`), so the problem is
+  the RTC-wake routing through the always-on GIC/PMU, not the RTC itself.
+  The RTC fallback is not usable for R1/R2/R3 yet; alternatives are the MCU
+  mailbox motion wake, a GPIO/key, or a dedicated GIC/PMU wake-line check.
+  Status: **open (2026-12-05)**.
 
 ### Functional limitations
 

@@ -2010,6 +2010,23 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A: попытка RTC-wake в alwayson (KI-086).**
+  В `rv1106_suspend_enter_alwayson()` добавлены `gic_irq_en(98)`/
+  `gic_irq_clear_pending(98)` для RTC (GIC_SPI 98), в AOV-DTS —
+  `rockchip,rtc-suspend-bypass`. Alarm в `/sys/class/rtc/rtc0/wakealarm`
+  проверяется (`alrm_time`, `alarm_IRQ: yes`), но AP из WFI не выходит:
+  порты закрыты, нужен power cycle. RTC-fallback для R1–R3 пока непригоден;
+  следующий шаг — разводка RTC/GIC/PMU wake или MCU motion wake.
+- **ISP3A: RTC-wake attempt in alwayson (KI-086).**
+  `rv1106_suspend_enter_alwayson()` now calls `gic_irq_en(98)`/
+  `gic_irq_clear_pending(98)` for the RTC (GIC_SPI 98), and the AOV DTS
+  sets `rockchip,rtc-suspend-bypass`.  The alarm in
+  `/sys/class/rtc/rtc0/wakealarm` is verified (`alrm_time`,
+  `alarm_IRQ: yes`), but the AP still does not leave WFI: the ports stay
+  closed and a power cycle is needed.  The RTC fallback is not usable for
+  R1–R3 yet; the next step is the RTC/GIC/PMU wake routing or the MCU
+  motion wake.
+
 - **ISP3A-исследование: профиль от main и ubifs без `-F`.**
   `...-SC230AI-ISP3A.mk` пересобран от main-профиля
   `...-SC230AI.mk` (main U-Boot/buildroot-busybox) и добавляет только
