@@ -401,7 +401,7 @@ def _ring_read_cmd(last=16):
         "while [ $j -lt %d ]; do "
         "echo -n :$(devmem $((o+j*4)) 32); j=$((j+1)); done; echo; "
         "i=$((i+1)); done"
-    ) % (last, MCU_LOG_ENTRIES, MCU_LOG_ENTRY_WORDS * 4)
+    ) % (last, MCU_LOG_ENTRIES, MCU_LOG_ENTRY_WORDS * 4, MCU_LOG_ENTRY_WORDS)
 
 
 def read_mcu_ring(transport, last=16):

@@ -917,6 +917,15 @@ debounce 3 ≤60 мс. Ветка продолжается как исследо
 R3 — 20 событий/ложные срабатывания; `bench/isp3a_power.py` — фазовая
 INA-обвязка для продуктовой энергетики.
 
+**Регрессия quiet/meta и ring (2026-12-05).** Непроверенная надстройка
+quiet-heartbeat + запись meta из ядра + RTC level поверх рабочего
+состояния оставила AP в WFI. Откат к ядру/DTS `e1a22fc40` и MCU
+`d6ef33055` вернул mode 5. `ring_magic=False` был багом хоста:
+`_ring_read_cmd` без аргумента числа слов. После фикса 3/3 и 10/10
+mode 5 PASS, ring с poll/resume. Quiet-heartbeat (AP→MCU время простоя)
+включим отдельно через divinus `/dev/mem` в `wakeup_param.quiet_timeout_s`
+(без kernel-записи и без MCU dcache invalidate).
+
 **RTC-wake (2026-12-05): опровергнут.** MCU-ring показывает
 `RTC_STATUS0` bit4=1 и `RTC_INT0_EN=0xff` (alarm сработал), но GICD
 enable/pending для SPI 98 = 0/0; `enable_irq_wake`, level-конфиг и
