@@ -2010,6 +2010,27 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **ISP3A: регрессия отлажена, проверенное состояние восстановлено.**
+  AP-зависание дала непроверенная надстройка quiet/meta/RTC-level поверх
+  рабочего состояния; ядро/DTS возвращены к `e1a22fc40`, MCU/bench — к
+  `d6ef33055`. `ring_magic=False` оказался багом хоста: в
+  `_ring_read_cmd` не хватало аргумента с числом слов; исправлено.
+  После фикса 3/3 и 10/10 циклов mode 5 PASS (сон 10.03–10.05 с, ring с
+  poll/resume, `sfc/ubi/mipi=0`). Quiet-heartbeat (AP→MCU время простоя)
+  в этом состоянии выключен; его нужно вернуть через divinus `/dev/mem`
+  в `wakeup_param.quiet_timeout_s`, без kernel-записи meta и без
+  `dcache INVALIDATE` в MCU.
+- **ISP3A: regression fixed, the verified state restored.**
+  The AP hang came from the unverified quiet/meta/RTC-level overlay on top
+  of the working state; the kernel/DTS were reverted to `e1a22fc40` and
+  MCU/bench to `d6ef33055`.  `ring_magic=False` was a host bug: the
+  `_ring_read_cmd` format was missing the word-count argument; fixed.
+  After the fix 3/3 and 10/10 mode 5 cycles PASS (10.03–10.05 s sleeps,
+  ring with poll/resume, `sfc/ubi/mipi=0`).  The quiet heartbeat (AP→MCU
+  idle time) is disabled in this state; re-add it through the divinus
+  `/dev/mem` write to `wakeup_param.quiet_timeout_s`, without the kernel
+  meta write or the MCU `dcache INVALIDATE`.
+
 - **ISP3A RTC-wake: причина найдена, fallback опровергнут.**
   MCU-ring (0x1660000) теперь пишет RTC_STATUS0/INT0_EN и GICD
   enable/pending для SPI 98. Во время WFI: alarm сработал
