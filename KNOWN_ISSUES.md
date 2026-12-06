@@ -1347,7 +1347,9 @@
   при heartbeat 30 с и `quiet_timeout_s=30` AP спал ~58 мин без
   пробуждения (KI-087); ручной alwayson просыпался по motion. H3 «wake ≤100 мс» не подтверждён end-to-end
   (wall 2.9–41.8 с). KI-087: `aov_keep_isp` доходит только до userspace,
-  kernel-sysfs `keep_media_suspend` выставляется вручную.
+  kernel-sysfs `keep_media_suspend` выставляется вручную. R6: 60-мин
+  соак — 54 HB-wake (p50 130 мА, 849 мВт·ч), затем HB замолчал на 33 мин
+  (KI-088); H3 AP_RESUME→API 7.3–9.7 с, JPEG +0.05–0.08 с.
   Статус: **исследование детекции (2026-12-06)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
@@ -1556,8 +1558,10 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   path woke on motion.  H3 "wake ≤100 ms"
   is not confirmed end-to-end (wall 2.9–41.8 s).  KI-087: `aov_keep_isp`
   reaches only userspace and the kernel `keep_media_suspend` is set
-  manually.  Status: **detection research (2026-12-06)**, never merged
-  into `main`.
+  manually.  R6: the 60-minute soak gave 54 HB wakes (p50 130 mA,
+  849 mWh) and then the HB went silent for 33 minutes (KI-088); H3
+  AP_RESUME→API 7.3–9.7 s, JPEG +0.05–0.08 s.  Status: **detection
+  research (2026-12-06)**, never merged into `main`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
   free-space fixup.**

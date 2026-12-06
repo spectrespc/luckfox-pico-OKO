@@ -2277,6 +2277,15 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   heartbeat`, `aov alwayson_heartb`, `keep_media_suspend=1`).
   `bench/isp3a_resume_budget.py` measures AP_RESUME→API/JPEG on mode 5
   for H3.
+- **R6: соак 54 HB-wake, затем HB замолчал; H3 resume 7.3–9.8 с.**
+  60-мин alwayson — p50 130 мА, 849 мВт·ч; через ~35 мин HB перестал
+  будить AP на 33 мин (KI-088); `bench/isp3a_resume_budget.py` дал
+  AP_RESUME→API 7.31–9.71 с, JPEG +0.05–0.08 с.
+- **R6: 54 HB wakes, then the HB went silent; H3 resume 7.3–9.8 s.**
+  The 60-minute alwayson run: p50 130 mA, 849 mWh; after ~35 minutes
+  the HB stopped waking the AP for 33 minutes (KI-088);
+  `bench/isp3a_resume_budget.py` measured AP_RESUME→API 7.31–9.71 s and
+  JPEG +0.05–0.08 s.
 
 ## [0.4.0] — 2026-11-20
 
