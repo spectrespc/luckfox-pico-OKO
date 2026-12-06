@@ -1339,10 +1339,13 @@
   suspend» — движение в момент `echo mem` абортирует вход (AP получает
   AP_RESUME до power-down), харнес переармируется с паузой 5 с, дефект
   MCU не подтверждён. R4: 60-мин соак alwayson+keep-media — полка
-  suspend p10/p50 ≈146/204 мА (mean 205), awake p50 ≈256; alwayson без
-  keep-media — 77.6/80.4 мА; proxy-продукт — ~100 мА. Стоп-порог
-  150 мА и планка 80 мА превышены → **NO-GO продукт**; детекция
-  функционально **GO**. H3 «wake ≤100 мс» не подтверждён end-to-end
+  **127.6 мА** (p50; mean 136 по 68-мин прогону, min 96), awake
+  237–256; alwayson без keep-media — 77.6/80.4 мА; proxy-продукт —
+  ~100 мА. Планка 80 мА превышена → **NO-GO продукт**; стоп-порог
+  150 мА на чистой полке не превышен (127 < 150); детекция
+  функционально **GO**. Quiet-HB через divinus **не подтверждён**:
+  при heartbeat 30 с и `quiet_timeout_s=30` AP спал ~58 мин без
+  пробуждения (KI-087); ручной alwayson просыпался по motion. H3 «wake ≤100 мс» не подтверждён end-to-end
   (wall 2.9–41.8 с). KI-087: `aov_keep_isp` доходит только до userspace,
   kernel-sysfs `keep_media_suspend` выставляется вручную.
   Статус: **исследование детекции (2026-12-06)**, в `main` не мержится.
@@ -1400,10 +1403,15 @@
   quiet-heartbeat (30 с) не срабатывал и AP спал до движения; новая
   divinus (896 872 Б, строка `AOV alwayson mode armed (MCU quiet %u s)`)
   ставится на стенд вручную, `output/image/oem.img` и
-  `update-isp3a*.img` ещё содержат старую. Продуктовый фикс:
-  API→`keep_media_suspend`, `meta_write_quiet` в oem-образе,
-  пересборка `oem`/`update` образов. Статус: **open (обход применён на
-  стенде)**.
+  `update-isp3a*.img` ещё содержат старую. Третий разрыв: quiet-HB
+  через divinus не подтверждён — 60-мин соак с `heartbeat: true`,
+  `heartbeat_interval_s: 30` и `quiet_timeout_s=30` дал ~58 мин
+  непрерывного сна без пробуждения; ручной alwayson с
+  `devmem 0x1001c24=30` просыпался, но по motion
+  (`aov_state=alwayson_motion`), поэтому сам HB не изолирован.
+  Продуктовый фикс: API→`keep_media_suspend`, `meta_write_quiet` в
+  oem-образе, проверка HB через divinus, пересборка `oem`/`update`
+  образов. Статус: **open (обход применён на стенде)**.
 
 ## English
 
@@ -1500,10 +1508,14 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   failures — motion during `echo mem` aborts the entry (the AP receives
   AP_RESUME before power-down), and the harness now re-arms after 5 s; no
   MCU defect was confirmed.  R4: the 60-minute alwayson+keep-media soak
-  shows a suspend shelf p10/p50 ≈146/204 mA (mean 205), awake p50 ≈256;
-  alwayson without keep-media is 77.6/80.4 mA and the proxy product
-  ~100 mA.  The 150 mA stop threshold and the 80 mA bar are exceeded →
-  **product NO-GO**; detection is functionally **GO**.  H3 "wake ≤100 ms"
+  shows a **127.6 mA** shelf (p50; mean 136 over the 68-minute run, min
+  96), awake 237–256; alwayson without keep-media is 77.6/80.4 mA and
+  the proxy product ~100 mA.  The 80 mA bar is exceeded → **product
+  NO-GO**; the 150 mA stop threshold is not exceeded by the clean shelf
+  (127 < 150); detection is functionally **GO**.  The divinus quiet HB
+  is **not confirmed**: with heartbeat 30 s and `quiet_timeout_s=30`
+  the AP slept ~58 minutes without a wake (KI-087); the manual alwayson
+  path woke on motion.  H3 "wake ≤100 ms"
   is not confirmed end-to-end (wall 2.9–41.8 s).  KI-087: `aov_keep_isp`
   reaches only userspace and the kernel `keep_media_suspend` is set
   manually.  Status: **detection research (2026-12-06)**, never merged
@@ -1564,8 +1576,13 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   quiet-heartbeat never fired (the AP slept until motion); the new divinus
   (896,872 B, string `AOV alwayson mode armed (MCU quiet %u s)`) is
   installed on the bench by hand, while `output/image/oem.img` and
-  `update-isp3a*.img` still carry the old one.  Product fix: wire the API
-  to `keep_media_suspend`, ship `meta_write_quiet` in the oem image and
+  `update-isp3a*.img` still carry the old one.  Third gap: the divinus
+  quiet HB is not confirmed — the 60-minute soak with `heartbeat: true`,
+  `heartbeat_interval_s: 30` and `quiet_timeout_s=30` slept ~58 minutes
+  without a wake; the manual alwayson with `devmem 0x1001c24=30` woke,
+  but on motion (`aov_state=alwayson_motion`), so the HB itself is not
+  isolated.  Product fix: wire the API to `keep_media_suspend`, ship
+  `meta_write_quiet` in the oem image, verify the HB through divinus and
   rebuild the `oem`/`update` images.  Status: **open (bench workaround
   applied)**.
 

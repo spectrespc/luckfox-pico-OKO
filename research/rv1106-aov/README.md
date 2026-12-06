@@ -1469,11 +1469,16 @@ MCU; повторная арминга теперь ждёт 5 с (`isp3a_motion
 
 - alwayson + keep-media (режим детекции), 60-мин соак
   `sleep_power.py --scenario alwayson --aov-seconds 3600 --aov-keep-isp
-  --heartbeat-seconds 30 --fast-resume exec`: полка suspend
-  p10/p50 ≈ 146/204 мА (mean 205), awake p50 ≈ 256 мА; MCU-ring
-  показывает свежие POLL/RESUME, т.е. ISP действительно работал во сне.
-  Артефакт — `output/bench/power/20261206-114510-alwayson/`.
-- alwayson без keep-media (только quiet-heartbeat 30 с): полка
+  --heartbeat-seconds 30 --fast-resume exec`: **полка 127.6 мА** (p50;
+  mean 136 по всему 68-мин прогону, min 96), awake 237–256 мА. Первые
+  ~10 мин были частые motion-пробуждения (p50 фазы 204), затем AP ушёл в
+  непрерывный сон на ~58 мин. Артефакт —
+  `output/bench/power/20261206-114510-alwayson/`.
+  **Quiet-HB через divinus не подтверждён:** при `heartbeat: true`,
+  `heartbeat_interval_s: 30` и `quiet_timeout_s=30` в meta AP не
+  проснулся за 58 мин (ручной путь с `devmem 0x1001c24=30` просыпался,
+  но по motion, `aov_state=alwayson_motion`); см. KI-087.
+- alwayson без keep-media (`--scenario soak`, PMU-путь): полка
   77.6/80.4 мА (p10/p50, mean 111.6 с учётом wake), awake mean 237.5 мА.
 - proxy-продукт (10-с цикл, fast_resume=media): ~100 мА средняя,
   Ethernet/API в wake-окне недоступны.
