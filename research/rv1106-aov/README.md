@@ -1504,3 +1504,20 @@ AP будится только MCU-детекцией.
 **Осталось за скоупом R5:** сверка 3A с AP-3A, end-to-end resume-бюджет,
 выключение MI/VENC в сне для снижения полки, 2-часовой соак без
 SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.
+
+## R6: чистый alwayson-соак и бюджет resume (2026-12-06)
+
+- **Соак** `--scenario alwayson --aov-seconds 3600 --aov-keep-isp
+  --heartbeat-seconds 30`: 54 HB-пробуждения, интервалы median 39.9 с
+  (min 15.4, max 78.5), в логе `isp3a: quiet 30s, heartbeat`,
+  `aov alwayson_heartb`, `keep_media_suspend=1`; CH3 p50 130 мА
+  (mean 156.1, energy 849 мВт·ч за 68 мин, фаза suspend mean 154.2).
+- **Отказ:** после ~35 мин (19:15) HB замолчал; AP спал 33 мин, API/SSH
+  недоступны, `restore` не выполнился (STM8), помог только power-cycle —
+  KI-088. До фикса alwayson не считать надёжным для продукта.
+- **H3** (`bench/isp3a_resume_budget.py`, mode 5, 3 цикла): suspend
+  обнаружен через 1.71 с; AP_RESUME→API 7.31–9.71 с (median 8.51),
+  JPEG +0.05–0.08 с; kernel `PM: suspend entry→exit` 0.38 с. Доминирует
+  userspace/network/media; divinus exec добавляется сверху.
+- **Вывод:** HB работает, но нестабилен; энергетика продукта NO-GO
+  (p50 130 мА > 80), детекция GO с оговоркой KI-088.

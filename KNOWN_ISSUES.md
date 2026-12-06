@@ -1442,6 +1442,15 @@
   Статус: **закрыто на исследовательской ветке (2026-12-06)**, в `main`
   не мержится.
 
+- **KI-088. Alwayson quiet-HB может замолчать — AP остаётся в WFI.**
+  60-мин соак 2026-12-06: 54 HB-wake за ~35 мин (median 39.9 с), затем
+  33 мин без пробуждений; API/SSH недоступны, `restore` не выполнился
+  (`STM8 motor is not answering`), помог только power-cycle. Вероятная
+  причина — выход MCU read-only loop / гонка handover после одного из
+  resume; ring после power-cycle теряется. Нужен повтор с чтением ring
+  на каждом wake и UART-логом MCU; до фикса alwayson не считать
+  надёжным для продукта. Статус: **открыто (2026-12-06)**.
+
 ## English
 
 Updated: `2026-11-24`. This file lists open problems, confirmed limitations and
@@ -1646,6 +1655,16 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   the full buildroot rootfs (KI-085) and a product-cycle check on it.
   Status: **closed on the research branch (2026-12-06)**, not merged into
   `main`.
+
+- **KI-088. The alwayson quiet HB can go silent — the AP stays in WFI.**
+  The 2026-12-06 60-minute soak produced 54 HB wakes over ~35 minutes
+  (median 39.9 s) and then 33 minutes without a wake; API/SSH were
+  unreachable and `restore` failed (`STM8 motor is not answering`);
+  only a power cycle helped.  The likely cause is an MCU read-only loop
+  exit / handover race after one of the resumes; the ring is lost after
+  the power cycle.  Reproduce with a ring read on every wake and the MCU
+  UART log; until fixed, alwayson is not reliable for the product.
+  Status: **open (2026-12-06)**.
 
 ### Functional limitations
 

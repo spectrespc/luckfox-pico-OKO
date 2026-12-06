@@ -71,7 +71,7 @@ def dmesg_marks(t):
 
 def ring_mcu(t):
     try:
-        ring = core.read_mcu_ring(t, last=40)
+        ring = core.read_mcu_ring(t, last=200)
     except Exception:  # noqa: BLE001
         return None
     entries = ring.get("entries") or []
