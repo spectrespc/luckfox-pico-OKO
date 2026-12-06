@@ -1643,6 +1643,29 @@ EOF
 		chmod a+x $RK_PROJECT_FILE_ROOTFS_SCRIPT
 		cp -f $RK_PROJECT_FILE_ROOTFS_SCRIPT $RK_PROJECT_PACKAGE_ROOTFS_DIR/etc/init.d
 	fi
+
+	# OKO: mountpoints, the sshd privilege-separation user and the UBI
+	# tools that S20linkmount needs.  The busybox rootfs already provides
+	# them; the buildroot target does not (KI-085), so keep this block
+	# idempotent and apply it to both targets.
+	mkdir -p "$RK_PROJECT_PACKAGE_ROOTFS_DIR/oem" \
+		"$RK_PROJECT_PACKAGE_ROOTFS_DIR/userdata" \
+		"$RK_PROJECT_PACKAGE_ROOTFS_DIR/var/empty"
+	if [ -f "$RK_PROJECT_PACKAGE_ROOTFS_DIR/etc/passwd" ] &&
+		! grep -q '^sshd:' "$RK_PROJECT_PACKAGE_ROOTFS_DIR/etc/passwd"; then
+		echo 'sshd:x:74:74:sshd:/var/empty:/bin/false' \
+			>> "$RK_PROJECT_PACKAGE_ROOTFS_DIR/etc/passwd"
+		grep -q '^sshd:' "$RK_PROJECT_PACKAGE_ROOTFS_DIR/etc/group" ||
+			echo 'sshd:x:74:' >> "$RK_PROJECT_PACKAGE_ROOTFS_DIR/etc/group"
+	fi
+	for tool in ubiattach ubiblock ubidetach ubiformat ubimkvol ubirename \
+		ubirmvol ubirsvol nanddump nandwrite; do
+		src="$SDK_ROOT_DIR/sysdrv/tools/board/mtd-utils/out/usr/bin/$tool"
+		dst="$RK_PROJECT_PACKAGE_ROOTFS_DIR/usr/bin/$tool"
+		if [ ! -x "$dst" ] && [ -x "$src" ]; then
+			cp -f "$src" "$dst"
+		fi
+	done
 }
 
 function parse_partition_env() {

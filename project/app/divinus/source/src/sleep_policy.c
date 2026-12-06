@@ -53,6 +53,11 @@
     "/sys/devices/platform/rockchip-suspend/aov_heartbeat_wakes"
 #define AOV_TIMEOUT_STREAK_PATH \
     "/sys/devices/platform/rockchip-suspend/aov_timeout_streak"
+/* Research kernel gate: keep rkisp/rkcif/sc230ai/i2c-rk3x alive across the
+ * alwayson pseudo-suspend so the read-only MCU sees fresh 3A stats.  The
+ * path is absent on product kernels; writes are best-effort (KI-087). */
+#define KEEP_MEDIA_PATH \
+    "/sys/devices/platform/rockchip-suspend/keep_media_suspend"
 /* A tier-2 resume restarts the process; the new instance sends the heartbeat
  * even though CLOCK_MONOTONIC did not advance across the suspended interval. */
 #define HEARTBEAT_MARKER_PATH "/tmp/oko-sleep-heartbeat"
@@ -1319,7 +1324,30 @@ int sleep_policy_suspend(void)
                      app_config.sleep_heartbeat_interval_s);
     }
 
+    /*
+     * Bridge aov_keep_isp to the kernel gate: rkisp/rkcif/sc230ai/i2c-rk3x
+     * only skip their suspend teardown when keep_media_suspend is set.
+     * Without it the MCU ring stays stale even though the userspace
+     * services_stop decision is correct.
+     */
+    if (aov_armed && sleep_aov_mode_is_alwayson(app_config.sleep_aov_mode) &&
+        app_config.sleep_aov_keep_isp)
+    {
+        if (sysfs_write_uint(KEEP_MEDIA_PATH, 1) == 0)
+            HAL_INFO("sleep", "kernel keep_media_suspend=1 for the MCU 3A\n");
+        else
+            HAL_WARNING("sleep", "cannot set keep_media_suspend; the MCU "
+                        "will see no fresh 3A during sleep\n");
+    }
+    else
+    {
+        (void)sysfs_write_uint(KEEP_MEDIA_PATH, 0);
+    }
+
     int rc = write_power_state();
+    /* The AP owns the pipeline again after the wake; a later product
+     * suspend must not keep it up. */
+    (void)sysfs_write_uint(KEEP_MEDIA_PATH, 0);
     if (rc < 0)
     {
         /* EC already knows about SUSPENDING; a failed mem write must not

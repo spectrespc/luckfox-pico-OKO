@@ -2223,6 +2223,38 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   not confirmed (~58 minutes without a wake); the product verdict is
   NO-GO and detection is GO.  Docs: `research/rv1106-aov/README.md` §R5,
   KI-084/KI-087, `FEATURES_UNVERIFIED.md`, the plan.
+- **KI-085: `mkfs_ubi.sh` ограничивает `ubifs_maxlebcnt`; упаковка rootfs
+  добавляет mountpoint’ы, sshd и mtd-utils.** `-c` теперь считается от
+  payload (25 % + 32, пол 640) и сверху ограничен
+  `partition/lebsize - 64`: для 167M/126976 получается 640 вместо 1379,
+  что больше UBI-тома (1292 LEB). `__PACKAGE_ROOTFS` создаёт `/oem`,
+  `/userdata`, `/var/empty`, пользователя `sshd` и копирует
+  `ubiattach`/`ubiformat`/`ubimkvol` из board-tools. Проверено:
+  busybox-образ грузится до login и монтирует `/oem`/`/userdata`;
+  полный buildroot-rootfs (KI-085) остаётся открытым.
+- **KI-087: divinus пишет kernel `keep_media_suspend`.** В
+  `sleep_policy_suspend()` флаг ставится в 1 при
+  `aov_mode=alwayson && aov_keep_isp` перед mem и сбрасывается после
+  resume; новая divinus (`keep-wiring` + `meta_write_quiet`) собрана в
+  `oem.img`/`update.img`. Стенд: `kernel keep_media_suspend=1 for the
+  MCU 3A`, wake `alwayson_motion`, HB-циклы; quiet-HB подтверждён
+  логом (`aov alwayson_heartb`).
+- **KI-085: `mkfs_ubi.sh` caps `ubifs_maxlebcnt`; the rootfs packaging
+  adds mountpoints, sshd and mtd-utils.** `-c` is now derived from the
+  payload (25 % + 32, floor 640) and capped at
+  `partition/lebsize - 64`: 167M/126976 yields 640 instead of 1379,
+  which is above the volume (1292 LEBs).  `__PACKAGE_ROOTFS` creates
+  `/oem`, `/userdata`, `/var/empty`, the `sshd` user and copies
+  `ubiattach`/`ubiformat`/`ubimkvol` from the board tools.  Verified: the
+  busybox image boots to the login prompt and mounts `/oem`/`/userdata`;
+  the full buildroot rootfs (KI-085) remains open.
+- **KI-087: divinus writes the kernel `keep_media_suspend`.**  In
+  `sleep_policy_suspend()` the flag is set for
+  `aov_mode=alwayson && aov_keep_isp` before `mem` and cleared after the
+  resume; the new divinus (`keep-wiring` + `meta_write_quiet`) is built
+  into `oem.img`/`update.img`.  Bench: `kernel keep_media_suspend=1 for
+  the MCU 3A`, wake `alwayson_motion`, HB cycles; the quiet HB is
+  confirmed by the log (`aov alwayson_heartb`).
 
 ## [0.4.0] — 2026-11-20
 

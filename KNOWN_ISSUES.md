@@ -1364,8 +1364,23 @@
   58-МБ buildroot-target всё равно даёт 40-МБ rootfs, который виснет до
   init; рабочим остаётся основной rootfs (NFS/main), записанный как
   `rootfs-main-busybox.img`. Хвост проблемы — содержимое/init
-  buildroot-target, не только fixup. Статус: **открыто (обход применён
-  на стенде)**.
+  buildroot-target, не только fixup. 2026-12-06: корневая причина найдена
+  — `mkfs_ubi.sh` считал `ubifs_maxlebcnt = partition/lebsize` (1379 для
+  167M/126976), а UBI-том rootfs имеет 1292 LEB; первый mount уходил в
+  free-space fixup за пределы тома. Исправлено: `-c` ограничен размером
+  payload (25 % + 32, пол 640) и сверху `partition/lebsize - 64`; образ
+  `-c 640` монтируется (76 MiB FS, без fixup-зависания). В
+  `__PACKAGE_ROOTFS` добавлены `/oem`, `/userdata`, `/var/empty`,
+  пользователь `sshd` и mtd-utils (`ubiattach`/`ubiformat`/`ubimkvol`) из
+  board-tools — без них S20linkmount не поднимал `/oem`, а sshd падал.
+  Проверено: busybox-профиль собирается и грузится до login, монтирует
+  `/oem` и `/userdata` (ubi4/ubi5), divinus стартует; сеть в этом образе
+  не поднялась и появились SFC/UBI-ошибки (KI-071), поэтому профиль
+  временно переключался на busybox и возвращён на buildroot. Осталось:
+  полный rebuild buildroot-rootfs с vendor `rootfs_script.tar` (RkEnv и
+  пр.) и boot-проверка; рабочий образ на стенде —
+  `rootfs-main-busybox.img`. Статус: **частично исправлено (2026-12-06),
+  обход на стенде**.
 
 - **KI-086. Alwayson WFI: RTC-alarm не будит AP.**
   Для R1 RTC выставлен как wake-source: alarm пишется в
@@ -1411,7 +1426,19 @@
   (`aov_state=alwayson_motion`), поэтому сам HB не изолирован.
   Продуктовый фикс: API→`keep_media_suspend`, `meta_write_quiet` в
   oem-образе, проверка HB через divinus, пересборка `oem`/`update`
-  образов. Статус: **open (обход применён на стенде)**.
+  образов. 2026-12-06: `sleep_policy_suspend()` пишет kernel
+  `keep_media_suspend=1` при `aov_mode=alwayson && aov_keep_isp` перед
+  mem и сбрасывает 0 после resume (best-effort, путь может
+  отсутствовать). Проверено на стенде: `[sleep] kernel
+  keep_media_suspend=1 for the MCU 3A`, wake `alwayson_motion`, HB-циклы
+  идут; новая divinus (keep-wiring + `meta_write_quiet`) собрана в
+  `oem.img`/`update.img` и прошита, `strings /oem/usr/bin/divinus`
+  содержит keep-строки. Quiet-HB подтверждён логом (`aov
+  alwayson_heartb`, wake cycle 15/16); прежние ~58 мин без wake в
+  60-мин соаке — конфиг/приёмник соака, не HB. Осталось: полный
+  buildroot-rootfs (KI-085) и продуктовая проверка цикла на нём.
+  Статус: **закрыто на исследовательской ветке (2026-12-06)**, в `main`
+  не мержится.
 
 ## English
 
@@ -1535,8 +1562,24 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   `build.sh firmware` from the 58 MB buildroot target still produces a
   40 MB rootfs that hangs before init; the working rootfs remains the
   main (NFS) rootfs written as `rootfs-main-busybox.img`.  The remaining
-  issue is the buildroot target content/init, not only the fixup. Status:
-  **open (workaround applied on the bench)**.
+  issue is the buildroot target content/init, not only the fixup.
+  2026-12-06: the root cause is found — `mkfs_ubi.sh` used
+  `ubifs_maxlebcnt = partition/lebsize` (1379 for 167M/126976), while the
+  rootfs UBI volume has 1292 LEBs; the first mount ran the free-space
+  fixup beyond the volume.  Fixed: `-c` is now derived from the payload
+  (25 % + 32, floor 640) and capped at `partition/lebsize - 64`; the
+  `-c 640` image mounts (76 MiB FS, no fixup hang).  `__PACKAGE_ROOTFS`
+  now creates `/oem`, `/userdata`, `/var/empty`, the `sshd` user and
+  copies mtd-utils (`ubiattach`/`ubiformat`/`ubimkvol`) from the board
+  tools — without them S20linkmount did not mount `/oem` and sshd failed.
+  Verified: the busybox profile builds and boots to the login prompt,
+  mounts `/oem` and `/userdata` (ubi4/ubi5) and starts divinus; the
+  network did not come up in that image and SFC/UBI errors appeared
+  (KI-071), so the profile was switched to busybox for the experiment
+  and reverted to buildroot.  Remaining: a full buildroot-rootfs rebuild
+  with the vendor `rootfs_script.tar` (RkEnv etc.) and a boot check; the
+  working bench image remains `rootfs-main-busybox.img`.  Status:
+  **partially fixed (2026-12-06), bench workaround in use**.
 
 - **KI-086. Alwayson WFI: the RTC alarm does not wake the AP.**
   For R1 the RTC is set as a wake source: the alarm is written to
@@ -1583,8 +1626,20 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   but on motion (`aov_state=alwayson_motion`), so the HB itself is not
   isolated.  Product fix: wire the API to `keep_media_suspend`, ship
   `meta_write_quiet` in the oem image, verify the HB through divinus and
-  rebuild the `oem`/`update` images.  Status: **open (bench workaround
-  applied)**.
+  rebuild the `oem`/`update` images.  2026-12-06:
+  `sleep_policy_suspend()` writes the kernel `keep_media_suspend=1` for
+  `aov_mode=alwayson && aov_keep_isp` before `mem` and clears it after
+  the resume (best effort; the path may be absent).  Verified on the
+  bench: `[sleep] kernel keep_media_suspend=1 for the MCU 3A`, the wake
+  reports `alwayson_motion`, the HB cycles run; the new divinus
+  (keep-wiring + `meta_write_quiet`) is built into `oem.img`/`update.img`
+  and flashed, and `strings /oem/usr/bin/divinus` contains the keep
+  strings.  The quiet HB is confirmed by the log (`aov
+  alwayson_heartb`, wake cycle 15/16); the ~58 minutes without a wake in
+  the 60-minute soak was the soak config/receiver, not the HB.  Remaining:
+  the full buildroot rootfs (KI-085) and a product-cycle check on it.
+  Status: **closed on the research branch (2026-12-06)**, not merged into
+  `main`.
 
 ### Functional limitations
 
