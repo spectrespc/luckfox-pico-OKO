@@ -2265,6 +2265,18 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   is overlaid in `__PACKAGE_ROOTFS`; the 45.3 MB image (`-c 692` ≤ 1292)
   boots, mounts `/oem`/`/userdata` (ubi4/ubi5), SSH and API 200,
   divinus/media run; alwayson+keep and the quiet HB are confirmed.
+- **R6: чистый alwayson-соак с HB и инструмент бюджета resume.** 60-мин
+  соак (`--scenario alwayson --aov-seconds 3600 --aov-keep-isp
+  --heartbeat-seconds 30`) идёт с пробуждениями каждые 28–42 с
+  (`isp3a: quiet 30s, heartbeat`, `aov alwayson_heartb`,
+  `keep_media_suspend=1`). Добавлен `bench/isp3a_resume_budget.py` —
+  замер AP_RESUME→API/JPEG на mode 5 для H3.
+- **R6: clean alwayson soak with the HB and a resume-budget tool.** The
+  60-minute soak (`--scenario alwayson --aov-seconds 3600 --aov-keep-isp
+  --heartbeat-seconds 30`) wakes every 28–42 s (`isp3a: quiet 30s,
+  heartbeat`, `aov alwayson_heartb`, `keep_media_suspend=1`).
+  `bench/isp3a_resume_budget.py` measures AP_RESUME→API/JPEG on mode 5
+  for H3.
 
 ## [0.4.0] — 2026-11-20
 
