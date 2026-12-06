@@ -2255,6 +2255,16 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   into `oem.img`/`update.img`.  Bench: `kernel keep_media_suspend=1 for
   the MCU 3A`, wake `alwayson_motion`, HB cycles; the quiet HB is
   confirmed by the log (`aov alwayson_heartb`).
+- **KI-085: проверен buildroot-rootfs.** Vendor `rootfs_script.tar`
+  (RkEnv, `etc/network/interfaces`, udhcpc, fstab) накладывается в
+  `__PACKAGE_ROOTFS`; образ 45.3 МБ (`-c 692` ≤ 1292) грузится,
+  монтирует `/oem`/`/userdata` (ubi4/ubi5), SSH и API 200,
+  divinus/медиа работают; alwayson+keep и quiet-HB подтверждены.
+- **KI-085: the buildroot rootfs is verified.**  The vendor
+  `rootfs_script.tar` (RkEnv, `etc/network/interfaces`, udhcpc, fstab)
+  is overlaid in `__PACKAGE_ROOTFS`; the 45.3 MB image (`-c 692` ≤ 1292)
+  boots, mounts `/oem`/`/userdata` (ubi4/ubi5), SSH and API 200,
+  divinus/media run; alwayson+keep and the quiet HB are confirmed.
 
 ## [0.4.0] — 2026-11-20
 

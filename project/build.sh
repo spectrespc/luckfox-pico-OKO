@@ -1619,6 +1619,25 @@ function __PACKAGE_ROOTFS() {
 		exit 0
 	fi
 
+	# OKO/KI-085: the vendor Makefile extracts rootfs_script.tar into the
+	# buildroot target only for the ramdisk build; the normal buildroot
+	# rootfs therefore lacks RkEnv.sh (HOME/LD_LIBRARY_PATH=/oem), the
+	# network hooks and the udhcpc scripts.  Overlay only the missing
+	# vendor files: the buildroot inittab/passwd/group stay authoritative.
+	if [ "$LF_TARGET_ROOTFS" = "buildroot" ] &&
+		[ -f "$SDK_ROOT_DIR/sysdrv/tools/board/rootfs_script.tar" ]; then
+		vendor_dir=$(mktemp -d)
+		tar xf "$SDK_ROOT_DIR/sysdrv/tools/board/rootfs_script.tar" 			-C "$vendor_dir"
+		for rel in etc/profile.d/RkEnv.sh etc/profile.d/umask.sh 			etc/network usr/share/udhcpc etc/fstab etc/hosts 			etc/resolv.conf etc/nsswitch.conf etc/services 			etc/protocols etc/hostname etc/os-release 			etc/init.d/rcS etc/init.d/S20urandom etc/shadow; do
+			if [ -e "$vendor_dir/$rel" ] &&
+				[ ! -e "$RK_PROJECT_PACKAGE_ROOTFS_DIR/$rel" ]; then
+				mkdir -p "$(dirname "$RK_PROJECT_PACKAGE_ROOTFS_DIR/$rel")"
+				cp -a "$vendor_dir/$rel" 					"$RK_PROJECT_PACKAGE_ROOTFS_DIR/$rel"
+			fi
+		done
+		rm -rf "$vendor_dir"
+	fi
+
 	if [ "$LF_TARGET_ROOTFS" == "buildroot" ] || [ "$LF_TARGET_ROOTFS" == "busybox" ]; then
 		build_get_sdk_version
 		cat >$RK_PROJECT_PACKAGE_ROOTFS_DIR/bin/sdkinfo <<EOF

@@ -1376,11 +1376,13 @@
   Проверено: busybox-профиль собирается и грузится до login, монтирует
   `/oem` и `/userdata` (ubi4/ubi5), divinus стартует; сеть в этом образе
   не поднялась и появились SFC/UBI-ошибки (KI-071), поэтому профиль
-  временно переключался на busybox и возвращён на buildroot. Осталось:
-  полный rebuild buildroot-rootfs с vendor `rootfs_script.tar` (RkEnv и
-  пр.) и boot-проверка; рабочий образ на стенде —
-  `rootfs-main-busybox.img`. Статус: **частично исправлено (2026-12-06),
-  обход на стенде**.
+  временно переключался на busybox и возвращён на buildroot. 2026-12-06 (финал):
+  buildroot-rootfs пересобран; vendor `rootfs_script.tar` накладывается
+  в `__PACKAGE_ROOTFS` (RkEnv, `etc/network/interfaces`, udhcpc, fstab),
+  плюс mountpoints/sshd/mtd-utils; образ 45.3 МБ (`-c 692` ≤ 1292)
+  прошит — boot, `/oem` и `/userdata` (ubi4/ubi5), SSH, API 200,
+  divinus/медиа; alwayson+keep и quiet-HB проверены. Статус:
+  **закрыто (2026-12-06)**; `rootfs-main-busybox.img` остаётся резервом.
 
 - **KI-086. Alwayson WFI: RTC-alarm не будит AP.**
   Для R1 RTC выставлен как wake-source: alarm пишется в
@@ -1576,10 +1578,14 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   mounts `/oem` and `/userdata` (ubi4/ubi5) and starts divinus; the
   network did not come up in that image and SFC/UBI errors appeared
   (KI-071), so the profile was switched to busybox for the experiment
-  and reverted to buildroot.  Remaining: a full buildroot-rootfs rebuild
-  with the vendor `rootfs_script.tar` (RkEnv etc.) and a boot check; the
-  working bench image remains `rootfs-main-busybox.img`.  Status:
-  **partially fixed (2026-12-06), bench workaround in use**.
+  and reverted to buildroot.  2026-12-06 (final): the buildroot rootfs is rebuilt;
+  the vendor `rootfs_script.tar` is overlaid in `__PACKAGE_ROOTFS`
+  (RkEnv, `etc/network/interfaces`, udhcpc, fstab) together with the
+  mountpoints/sshd/mtd-utils; the 45.3 MB image (`-c 692` ≤ 1292) is
+  flashed — boot, `/oem` and `/userdata` (ubi4/ubi5), SSH, API 200,
+  divinus/media; alwayson+keep and the quiet HB are verified.  Status:
+  **closed (2026-12-06)**; `rootfs-main-busybox.img` remains the
+  fallback.
 
 - **KI-086. Alwayson WFI: the RTC alarm does not wake the AP.**
   For R1 the RTC is set as a wake source: the alarm is written to
