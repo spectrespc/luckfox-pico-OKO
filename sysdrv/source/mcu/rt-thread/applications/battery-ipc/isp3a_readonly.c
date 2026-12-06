@@ -47,6 +47,9 @@
 #define CMD_AP_ALWAYSON_EXIT    0x12345611
 #define CMD_MCU_ALWAYSON_READY  0x1234560e
 #define CMD_MCU_HEARTBEAT       0x1234560f
+/* The AP waits for this ack after ENTER; without it a stale handshake can
+ * leave the AP in WFI with no MCU polling and no heartbeat (KI-088). */
+#define CMD_MCU_ALWAYSON_ENTER_ACK 0x12345612
 
 /* One poll per half frame at the product 25 fps. */
 #define ISP3A_POLL_MS           20
@@ -406,6 +409,10 @@ static rt_err_t isp3a_readonly_loop(void)
 
         rt_kprintf("isp3a: enter\n");
         isp3a_log_write(ISP3A_LOG_ENTER, NULL, NULL, 0);
+        /* Tell the AP that ENTER was consumed before the first poll: the
+         * kernel waits for this ack and aborts the suspend instead of
+         * entering WFI on a stale handshake (KI-088). */
+        isp3a_send_cmd(CMD_MCU_ALWAYSON_ENTER_ACK);
         force_start = rt_tick_get();
         last_motion = force_start;
         /* divinus writes quiet_timeout_s through /dev/mem before "mem";

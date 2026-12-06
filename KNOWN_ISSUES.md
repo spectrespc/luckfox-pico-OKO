@@ -1451,7 +1451,13 @@
   причина — выход MCU read-only loop / гонка handover после одного из
   resume; ring после power-cycle теряется. Нужен повтор с чтением ring
   на каждом wake и UART-логом MCU; до фикса alwayson не считать
-  надёжным для продукта. Статус: **открыто (2026-12-06)**.
+  надёжным для продукта. 2026-12-06 фикс: MCU шлёт
+  `CMD_MCU_ALWAYSON_ENTER_ACK 0x12345612` сразу после ENTER; ядро ждёт
+  ACK до 1 с и при отсутствии шлёт EXIT/`-ao-stale-`, возвращает
+  `-EAGAIN` (suspend отменяется, AP остаётся жив). Проверено: после
+  прошивки MCU входит в loop (`isp3a: t=...`), motion-resume и цикл идут;
+  ветка stale-abort в коде. Статус: **исправлено на исследовательской
+  ветке (2026-12-06)**; длительный соак на стабильность — следующий шаг.
 
 ## English
 
@@ -1668,7 +1674,13 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   exit / handover race after one of the resumes; the ring is lost after
   the power cycle.  Reproduce with a ring read on every wake and the MCU
   UART log; until fixed, alwayson is not reliable for the product.
-  Status: **open (2026-12-06)**.
+  2026-12-06 fix: the MCU sends `CMD_MCU_ALWAYSON_ENTER_ACK 0x12345612`
+  right after ENTER; the kernel waits up to 1 s and, on a missing ack,
+  sends EXIT/`-ao-stale-` and returns `-EAGAIN` (the suspend is aborted,
+  the AP stays alive).  Verified: after the flash the MCU enters the loop
+  (`isp3a: t=...`), motion-resume and the cycle run; the stale-abort
+  branch is in the code.  Status: **fixed on the research branch
+  (2026-12-06)**; a long stability soak is the next step.
 
 ### Functional limitations
 

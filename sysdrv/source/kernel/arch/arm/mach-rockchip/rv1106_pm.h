@@ -221,6 +221,10 @@
 #define RV1106_MBOX_CMD_ALWAYSON_ENTER	0x12345610
 #define RV1106_MBOX_CMD_ALWAYSON_EXIT	0x12345611
 #define RV1106_MBOX_CMD_MCU_READY	0x1234560e
+/* The read-only MCU acknowledges ENTER before it starts polling.  The AP
+ * must not enter WFI without this ack: a stale handshake would leave the
+ * MCU parked, send no heartbeat and hang the AP (KI-088). */
+#define RV1106_MBOX_CMD_MCU_ENTER_ACK	0x12345612
 
 #define RV1106_HPMCU_MBOX_IRQ_AP	33
 

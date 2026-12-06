@@ -2286,6 +2286,15 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   the HB stopped waking the AP for 33 minutes (KI-088);
   `bench/isp3a_resume_budget.py` measured AP_RESUME→API 7.31–9.71 s and
   JPEG +0.05–0.08 s.
+- **KI-088: ACK ENTER в handshake alwayson.** MCU шлёт
+  `CMD_MCU_ALWAYSON_ENTER_ACK 0x12345612` после ENTER; ядро ждёт ACK 1 с
+  и при отсутствии делает EXIT/`-ao-stale-`/`-EAGAIN` вместо silent WFI.
+  Прошиты idblock+boot; MCU входит в loop, motion-resume и цикл идут.
+- **KI-088: an ENTER ack in the alwayson handshake.**  The MCU sends
+  `CMD_MCU_ALWAYSON_ENTER_ACK 0x12345612` after ENTER; the kernel waits
+  up to 1 s and, on a missing ack, does EXIT/`-ao-stale-`/`-EAGAIN`
+  instead of a silent WFI.  The new idblock+boot are flashed; the MCU
+  enters the loop, motion-resume and the cycle run.
 
 ## [0.4.0] — 2026-11-20
 

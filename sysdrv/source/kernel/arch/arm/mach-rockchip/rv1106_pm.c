@@ -879,6 +879,37 @@ static int rv1106_suspend_enter_alwayson(void)
 	rkpm_printstr("\n");
 	oko_aov_set_state(OKO_AOV_ARMED);
 
+	/*
+	 * Wait for the MCU to acknowledge ENTER.  On later arms the kernel
+	 * skips the boot READY wait; if the previous EXIT/handover left the
+	 * MCU outside the read-only loop, ENTER is never consumed, the MCU
+	 * sends no heartbeat and the AP would sleep forever (KI-088; the RTC
+	 * fallback is not reliable, KI-086).  Abort the suspend instead.
+	 */
+	got = false;
+	for (waited_us = 0; waited_us < 1000000; waited_us += 100) {
+		if (is_hpmcu_mbox_int()) {
+			cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
+			writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
+			gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+			if (cmd == RV1106_MBOX_CMD_MCU_ENTER_ACK) {
+				got = true;
+				break;
+			}
+		}
+		rkpm_raw_udelay(100);
+	}
+	if (!got) {
+		rkpm_printstr("-ao-stale-\n");
+		writel(RV1106_MBOX_CMD_ALWAYSON_EXIT,
+		       mbox_base + RV1106_MBOX_A2B_CMD_0);
+		writel(0, mbox_base + RV1106_MBOX_A2B_DAT_0);
+		dsb(sy);
+		hpmcu_alwayson_armed = false;
+		oko_aov_set_state(OKO_AOV_TIMEOUT);
+		return -EAGAIN;
+	}
+
 	/* RTC is the fallback wake when the MCU sees no motion. */
 	gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
 	gic_irq_en(RV1106_RTC_ALARM_IRQ);

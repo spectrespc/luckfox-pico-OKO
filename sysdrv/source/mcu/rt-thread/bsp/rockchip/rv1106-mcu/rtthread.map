@@ -4555,295 +4555,295 @@ END GROUP
  .text.isp3a_wait_exit
                 0x0000000000047536       0x60 build/applications/battery-ipc/isp3a_readonly.o
  .text.isp3a_readonly_thread
-                0x0000000000047596      0x3d4 build/applications/battery-ipc/isp3a_readonly.o
+                0x0000000000047596      0x3dc build/applications/battery-ipc/isp3a_readonly.o
  .text.isp3a_readonly_start
-                0x000000000004796a       0x58 build/applications/battery-ipc/isp3a_readonly.o
-                0x000000000004796a                isp3a_readonly_start
+                0x0000000000047972       0x58 build/applications/battery-ipc/isp3a_readonly.o
+                0x0000000000047972                isp3a_readonly_start
  .text.isp_stream
-                0x00000000000479c2        0x4 build/applications/battery-ipc/stream.o
+                0x00000000000479ca        0x4 build/applications/battery-ipc/stream.o
  .text.rt_init_thread_entry
-                0x00000000000479c6        0x2 build/applications/start_app/application.o
+                0x00000000000479ce        0x2 build/applications/start_app/application.o
  .text.rt_application_init
-                0x00000000000479c8       0x46 build/applications/start_app/application.o
-                0x00000000000479c8                rt_application_init
+                0x00000000000479d0       0x46 build/applications/start_app/application.o
+                0x00000000000479d0                rt_application_init
  .text.rt_system_tick_init
-                0x0000000000047a0e        0x2 build/kernel/src/clock.o
-                0x0000000000047a0e                rt_system_tick_init
+                0x0000000000047a16        0x2 build/kernel/src/clock.o
+                0x0000000000047a16                rt_system_tick_init
  .text.rt_tick_get
-                0x0000000000047a10        0xa build/kernel/src/clock.o
-                0x0000000000047a10                rt_tick_get
+                0x0000000000047a18        0xa build/kernel/src/clock.o
+                0x0000000000047a18                rt_tick_get
  .text.rt_tick_increase
-                0x0000000000047a1a       0x2e build/kernel/src/clock.o
-                0x0000000000047a1a                rt_tick_increase
+                0x0000000000047a22       0x2e build/kernel/src/clock.o
+                0x0000000000047a22                rt_tick_increase
  .text.rt_tick_from_millisecond
-                0x0000000000047a48       0x1a build/kernel/src/clock.o
-                0x0000000000047a48                rt_tick_from_millisecond
+                0x0000000000047a50       0x1a build/kernel/src/clock.o
+                0x0000000000047a50                rt_tick_from_millisecond
  .text.rti_start
-                0x0000000000047a62        0x4 build/kernel/src/components.o
- .text.rti_end  0x0000000000047a66        0x4 build/kernel/src/components.o
- .text.rti_board_start
                 0x0000000000047a6a        0x4 build/kernel/src/components.o
+ .text.rti_end  0x0000000000047a6e        0x4 build/kernel/src/components.o
+ .text.rti_board_start
+                0x0000000000047a72        0x4 build/kernel/src/components.o
  .text.rti_board_end
-                0x0000000000047a6e        0x4 build/kernel/src/components.o
+                0x0000000000047a76        0x4 build/kernel/src/components.o
  .text.rt_components_board_init
-                0x0000000000047a72       0x2e build/kernel/src/components.o
-                0x0000000000047a72                rt_components_board_init
+                0x0000000000047a7a       0x2e build/kernel/src/components.o
+                0x0000000000047a7a                rt_components_board_init
  .text.rt_components_init
-                0x0000000000047aa0       0x2e build/kernel/src/components.o
-                0x0000000000047aa0                rt_components_init
+                0x0000000000047aa8       0x2e build/kernel/src/components.o
+                0x0000000000047aa8                rt_components_init
  .text.rt_device_find
-                0x0000000000047ace       0x6a build/kernel/src/device.o
-                0x0000000000047ace                rt_device_find
+                0x0000000000047ad6       0x6a build/kernel/src/device.o
+                0x0000000000047ad6                rt_device_find
  .text.rt_device_register
-                0x0000000000047b38       0x46 build/kernel/src/device.o
-                0x0000000000047b38                rt_device_register
+                0x0000000000047b40       0x46 build/kernel/src/device.o
+                0x0000000000047b40                rt_device_register
  .text.rt_device_init
-                0x0000000000047b7e       0x46 build/kernel/src/device.o
-                0x0000000000047b7e                rt_device_init
+                0x0000000000047b86       0x46 build/kernel/src/device.o
+                0x0000000000047b86                rt_device_init
  .text.rt_device_write
-                0x0000000000047bc4       0x26 build/kernel/src/device.o
-                0x0000000000047bc4                rt_device_write
+                0x0000000000047bcc       0x26 build/kernel/src/device.o
+                0x0000000000047bcc                rt_device_write
  .text.rt_thread_idle_excute
-                0x0000000000047bea       0x98 build/kernel/src/idle.o
-                0x0000000000047bea                rt_thread_idle_excute
+                0x0000000000047bf2       0x98 build/kernel/src/idle.o
+                0x0000000000047bf2                rt_thread_idle_excute
  .text.rt_thread_idle_entry
-                0x0000000000047c82       0x2a build/kernel/src/idle.o
+                0x0000000000047c8a       0x2a build/kernel/src/idle.o
  .text.rt_thread_idle_init
-                0x0000000000047cac       0x44 build/kernel/src/idle.o
-                0x0000000000047cac                rt_thread_idle_init
+                0x0000000000047cb4       0x44 build/kernel/src/idle.o
+                0x0000000000047cb4                rt_thread_idle_init
  .text.rt_ipc_list_resume_all.isra.0
-                0x0000000000047cf0       0x3a build/kernel/src/ipc.o
+                0x0000000000047cf8       0x3a build/kernel/src/ipc.o
  .text.rt_ipc_list_resume.isra.0
-                0x0000000000047d2a        0x6 build/kernel/src/ipc.o
+                0x0000000000047d32        0x6 build/kernel/src/ipc.o
  .text.rt_ipc_list_suspend.isra.0
-                0x0000000000047d30       0x62 build/kernel/src/ipc.o
+                0x0000000000047d38       0x62 build/kernel/src/ipc.o
  .text.rt_sem_init
-                0x0000000000047d92       0x36 build/kernel/src/ipc.o
-                0x0000000000047d92                rt_sem_init
+                0x0000000000047d9a       0x36 build/kernel/src/ipc.o
+                0x0000000000047d9a                rt_sem_init
  .text.rt_sem_create
-                0x0000000000047dc8       0x30 build/kernel/src/ipc.o
-                0x0000000000047dc8                rt_sem_create
+                0x0000000000047dd0       0x30 build/kernel/src/ipc.o
+                0x0000000000047dd0                rt_sem_create
  .text.rt_sem_delete
-                0x0000000000047df8       0x1e build/kernel/src/ipc.o
-                0x0000000000047df8                rt_sem_delete
+                0x0000000000047e00       0x1e build/kernel/src/ipc.o
+                0x0000000000047e00                rt_sem_delete
  .text.rt_sem_take
-                0x0000000000047e16       0xa0 build/kernel/src/ipc.o
-                0x0000000000047e16                rt_sem_take
+                0x0000000000047e1e       0xa0 build/kernel/src/ipc.o
+                0x0000000000047e1e                rt_sem_take
  .text.rt_sem_release
-                0x0000000000047eb6       0x52 build/kernel/src/ipc.o
-                0x0000000000047eb6                rt_sem_release
+                0x0000000000047ebe       0x52 build/kernel/src/ipc.o
+                0x0000000000047ebe                rt_sem_release
  .text.rt_mutex_init
-                0x0000000000047f08       0x38 build/kernel/src/ipc.o
-                0x0000000000047f08                rt_mutex_init
+                0x0000000000047f10       0x38 build/kernel/src/ipc.o
+                0x0000000000047f10                rt_mutex_init
  .text.rt_mutex_create
-                0x0000000000047f40       0x32 build/kernel/src/ipc.o
-                0x0000000000047f40                rt_mutex_create
+                0x0000000000047f48       0x32 build/kernel/src/ipc.o
+                0x0000000000047f48                rt_mutex_create
  .text.rt_mutex_delete
-                0x0000000000047f72       0x1e build/kernel/src/ipc.o
-                0x0000000000047f72                rt_mutex_delete
+                0x0000000000047f7a       0x1e build/kernel/src/ipc.o
+                0x0000000000047f7a                rt_mutex_delete
  .text.rt_mutex_take
-                0x0000000000047f90       0xfa build/kernel/src/ipc.o
-                0x0000000000047f90                rt_mutex_take
+                0x0000000000047f98       0xfa build/kernel/src/ipc.o
+                0x0000000000047f98                rt_mutex_take
  .text.rt_mutex_release
-                0x000000000004808a       0xca build/kernel/src/ipc.o
-                0x000000000004808a                rt_mutex_release
+                0x0000000000048092       0xca build/kernel/src/ipc.o
+                0x0000000000048092                rt_mutex_release
  .text.rt_event_init
-                0x0000000000048154       0x30 build/kernel/src/ipc.o
-                0x0000000000048154                rt_event_init
+                0x000000000004815c       0x30 build/kernel/src/ipc.o
+                0x000000000004815c                rt_event_init
  .text.rt_event_send
-                0x0000000000048184       0xa8 build/kernel/src/ipc.o
-                0x0000000000048184                rt_event_send
+                0x000000000004818c       0xa8 build/kernel/src/ipc.o
+                0x000000000004818c                rt_event_send
  .text.rt_event_recv
-                0x000000000004822c      0x100 build/kernel/src/ipc.o
-                0x000000000004822c                rt_event_recv
+                0x0000000000048234      0x100 build/kernel/src/ipc.o
+                0x0000000000048234                rt_event_recv
  .text.rt_interrupt_enter
-                0x000000000004832c       0x32 build/kernel/src/irq.o
-                0x000000000004832c                rt_interrupt_enter
+                0x0000000000048334       0x32 build/kernel/src/irq.o
+                0x0000000000048334                rt_interrupt_enter
  .text.rt_interrupt_leave
-                0x000000000004835e       0x32 build/kernel/src/irq.o
-                0x000000000004835e                rt_interrupt_leave
+                0x0000000000048366       0x32 build/kernel/src/irq.o
+                0x0000000000048366                rt_interrupt_leave
  .text.rt_interrupt_get_nest
-                0x0000000000048390        0xa build/kernel/src/irq.o
-                0x0000000000048390                rt_interrupt_get_nest
+                0x0000000000048398        0xa build/kernel/src/irq.o
+                0x0000000000048398                rt_interrupt_get_nest
  .text.print_number
-                0x000000000004839a      0x19e build/kernel/src/kservice.o
+                0x00000000000483a2      0x19e build/kernel/src/kservice.o
  .text.rt_set_errno
-                0x0000000000048538       0x28 build/kernel/src/kservice.o
-                0x0000000000048538                rt_set_errno
+                0x0000000000048540       0x28 build/kernel/src/kservice.o
+                0x0000000000048540                rt_set_errno
  .text.rt_memset
-                0x0000000000048560       0x84 build/kernel/src/kservice.o
-                0x0000000000048560                rt_memset
+                0x0000000000048568       0x84 build/kernel/src/kservice.o
+                0x0000000000048568                rt_memset
  .text.rt_memcpy
-                0x00000000000485e4       0xae build/kernel/src/kservice.o
-                0x00000000000485e4                rt_memcpy
+                0x00000000000485ec       0xae build/kernel/src/kservice.o
+                0x00000000000485ec                rt_memcpy
  .text.rt_strncpy
-                0x0000000000048692       0x2e build/kernel/src/kservice.o
-                0x0000000000048692                rt_strncpy
+                0x000000000004869a       0x2e build/kernel/src/kservice.o
+                0x000000000004869a                rt_strncpy
  .text.rt_strncmp
-                0x00000000000486c0       0x30 build/kernel/src/kservice.o
-                0x00000000000486c0                rt_strncmp
+                0x00000000000486c8       0x30 build/kernel/src/kservice.o
+                0x00000000000486c8                rt_strncmp
  .text.rt_strlen
-                0x00000000000486f0       0x12 build/kernel/src/kservice.o
-                0x00000000000486f0                rt_strlen
+                0x00000000000486f8       0x12 build/kernel/src/kservice.o
+                0x00000000000486f8                rt_strlen
  .text.rt_vsnprintf
-                0x0000000000048702      0x3a8 build/kernel/src/kservice.o
-                0x0000000000048702                rt_vsnprintf
+                0x000000000004870a      0x3a8 build/kernel/src/kservice.o
+                0x000000000004870a                rt_vsnprintf
  .text.rt_kprintf
-                0x0000000000048aaa       0x9e build/kernel/src/kservice.o
-                0x0000000000048aaa                rt_kprintf
+                0x0000000000048ab2       0x9e build/kernel/src/kservice.o
+                0x0000000000048ab2                rt_kprintf
  .text.__rt_ffs
-                0x0000000000048b48       0x58 build/kernel/src/kservice.o
-                0x0000000000048b48                __rt_ffs
+                0x0000000000048b50       0x58 build/kernel/src/kservice.o
+                0x0000000000048b50                __rt_ffs
  .text.plug_holes
-                0x0000000000048ba0       0x6c build/kernel/src/mem.o
+                0x0000000000048ba8       0x6c build/kernel/src/mem.o
  .text.rt_system_heap_init
-                0x0000000000048c0c       0x96 build/kernel/src/mem.o
-                0x0000000000048c0c                rt_system_heap_init
+                0x0000000000048c14       0x96 build/kernel/src/mem.o
+                0x0000000000048c14                rt_system_heap_init
  .text.rt_malloc
-                0x0000000000048ca2      0x154 build/kernel/src/mem.o
-                0x0000000000048ca2                rt_malloc
+                0x0000000000048caa      0x154 build/kernel/src/mem.o
+                0x0000000000048caa                rt_malloc
  .text.rt_calloc
-                0x0000000000048df6       0x28 build/kernel/src/mem.o
-                0x0000000000048df6                rt_calloc
- .text.rt_free  0x0000000000048e1e       0xe2 build/kernel/src/mem.o
-                0x0000000000048e1e                rt_free
+                0x0000000000048dfe       0x28 build/kernel/src/mem.o
+                0x0000000000048dfe                rt_calloc
+ .text.rt_free  0x0000000000048e26       0xe2 build/kernel/src/mem.o
+                0x0000000000048e26                rt_free
  .text.rt_system_object_init
-                0x0000000000048f00        0x2 build/kernel/src/object.o
-                0x0000000000048f00                rt_system_object_init
+                0x0000000000048f08        0x2 build/kernel/src/object.o
+                0x0000000000048f08                rt_system_object_init
  .text.rt_object_get_information
-                0x0000000000048f02       0x28 build/kernel/src/object.o
-                0x0000000000048f02                rt_object_get_information
+                0x0000000000048f0a       0x28 build/kernel/src/object.o
+                0x0000000000048f0a                rt_object_get_information
  .text.rt_object_init
-                0x0000000000048f2a       0x5a build/kernel/src/object.o
-                0x0000000000048f2a                rt_object_init
+                0x0000000000048f32       0x5a build/kernel/src/object.o
+                0x0000000000048f32                rt_object_init
  .text.rt_object_detach
-                0x0000000000048f84       0x36 build/kernel/src/object.o
-                0x0000000000048f84                rt_object_detach
+                0x0000000000048f8c       0x36 build/kernel/src/object.o
+                0x0000000000048f8c                rt_object_detach
  .text.rt_object_allocate
-                0x0000000000048fba       0x70 build/kernel/src/object.o
-                0x0000000000048fba                rt_object_allocate
+                0x0000000000048fc2       0x70 build/kernel/src/object.o
+                0x0000000000048fc2                rt_object_allocate
  .text.rt_object_delete
-                0x000000000004902a       0x3c build/kernel/src/object.o
-                0x000000000004902a                rt_object_delete
+                0x0000000000049032       0x3c build/kernel/src/object.o
+                0x0000000000049032                rt_object_delete
  .text.rt_object_is_systemobject
-                0x0000000000049066        0x8 build/kernel/src/object.o
-                0x0000000000049066                rt_object_is_systemobject
+                0x000000000004906e        0x8 build/kernel/src/object.o
+                0x000000000004906e                rt_object_is_systemobject
  .text.rt_system_scheduler_init
-                0x000000000004906e       0x4a build/kernel/src/scheduler.o
-                0x000000000004906e                rt_system_scheduler_init
+                0x0000000000049076       0x4a build/kernel/src/scheduler.o
+                0x0000000000049076                rt_system_scheduler_init
  .text.rt_system_scheduler_start
-                0x00000000000490b8       0x36 build/kernel/src/scheduler.o
-                0x00000000000490b8                rt_system_scheduler_start
+                0x00000000000490c0       0x36 build/kernel/src/scheduler.o
+                0x00000000000490c0                rt_system_scheduler_start
  .text.rt_schedule
-                0x00000000000490ee       0xd6 build/kernel/src/scheduler.o
-                0x00000000000490ee                rt_schedule
+                0x00000000000490f6       0xd6 build/kernel/src/scheduler.o
+                0x00000000000490f6                rt_schedule
  .text.rt_schedule_insert_thread
-                0x00000000000491c4       0x54 build/kernel/src/scheduler.o
-                0x00000000000491c4                rt_schedule_insert_thread
+                0x00000000000491cc       0x54 build/kernel/src/scheduler.o
+                0x00000000000491cc                rt_schedule_insert_thread
  .text.rt_schedule_remove_thread
-                0x0000000000049218       0x52 build/kernel/src/scheduler.o
-                0x0000000000049218                rt_schedule_remove_thread
+                0x0000000000049220       0x52 build/kernel/src/scheduler.o
+                0x0000000000049220                rt_schedule_remove_thread
  .text.rt_enter_critical
-                0x000000000004926a       0x22 build/kernel/src/scheduler.o
-                0x000000000004926a                rt_enter_critical
+                0x0000000000049272       0x22 build/kernel/src/scheduler.o
+                0x0000000000049272                rt_enter_critical
  .text.rt_exit_critical
-                0x000000000004928c       0x3e build/kernel/src/scheduler.o
-                0x000000000004928c                rt_exit_critical
+                0x0000000000049294       0x3e build/kernel/src/scheduler.o
+                0x0000000000049294                rt_exit_critical
  .text.rt_thread_exit
-                0x00000000000492ca       0x68 build/kernel/src/thread.o
-                0x00000000000492ca                rt_thread_exit
+                0x00000000000492d2       0x68 build/kernel/src/thread.o
+                0x00000000000492d2                rt_thread_exit
  .text.rt_thread_timeout
-                0x0000000000049332       0x24 build/kernel/src/thread.o
-                0x0000000000049332                rt_thread_timeout
+                0x000000000004933a       0x24 build/kernel/src/thread.o
+                0x000000000004933a                rt_thread_timeout
  .text._rt_thread_init.constprop.0
-                0x0000000000049356       0x98 build/kernel/src/thread.o
+                0x000000000004935e       0x98 build/kernel/src/thread.o
  .text.rt_thread_init
-                0x00000000000493ee       0x3c build/kernel/src/thread.o
-                0x00000000000493ee                rt_thread_init
+                0x00000000000493f6       0x3c build/kernel/src/thread.o
+                0x00000000000493f6                rt_thread_init
  .text.rt_thread_self
-                0x000000000004942a        0xa build/kernel/src/thread.o
-                0x000000000004942a                rt_thread_self
+                0x0000000000049432        0xa build/kernel/src/thread.o
+                0x0000000000049432                rt_thread_self
  .text.rt_thread_create
-                0x0000000000049434       0x5e build/kernel/src/thread.o
-                0x0000000000049434                rt_thread_create
+                0x000000000004943c       0x5e build/kernel/src/thread.o
+                0x000000000004943c                rt_thread_create
  .text.rt_thread_delete
-                0x0000000000049492       0x54 build/kernel/src/thread.o
-                0x0000000000049492                rt_thread_delete
+                0x000000000004949a       0x54 build/kernel/src/thread.o
+                0x000000000004949a                rt_thread_delete
  .text.rt_thread_yield
-                0x00000000000494e6       0x66 build/kernel/src/thread.o
-                0x00000000000494e6                rt_thread_yield
+                0x00000000000494ee       0x66 build/kernel/src/thread.o
+                0x00000000000494ee                rt_thread_yield
  .text.rt_thread_suspend
-                0x000000000004954c       0x5c build/kernel/src/thread.o
-                0x000000000004954c                rt_thread_suspend
+                0x0000000000049554       0x5c build/kernel/src/thread.o
+                0x0000000000049554                rt_thread_suspend
  .text.rt_thread_sleep
-                0x00000000000495a8       0x54 build/kernel/src/thread.o
-                0x00000000000495a8                rt_thread_sleep
+                0x00000000000495b0       0x54 build/kernel/src/thread.o
+                0x00000000000495b0                rt_thread_sleep
  .text.rt_thread_resume
-                0x00000000000495fc       0x5e build/kernel/src/thread.o
-                0x00000000000495fc                rt_thread_resume
+                0x0000000000049604       0x5e build/kernel/src/thread.o
+                0x0000000000049604                rt_thread_resume
  .text.rt_thread_startup
-                0x000000000004965a       0x34 build/kernel/src/thread.o
-                0x000000000004965a                rt_thread_startup
+                0x0000000000049662       0x34 build/kernel/src/thread.o
+                0x0000000000049662                rt_thread_startup
  .text.rt_thread_control
-                0x000000000004968e       0x98 build/kernel/src/thread.o
-                0x000000000004968e                rt_thread_control
+                0x0000000000049696       0x98 build/kernel/src/thread.o
+                0x0000000000049696                rt_thread_control
  .text._rt_timer_remove
-                0x0000000000049726       0x12 build/kernel/src/timer.o
+                0x000000000004972e       0x12 build/kernel/src/timer.o
  .text.rt_timer_init
-                0x0000000000049738       0x4e build/kernel/src/timer.o
-                0x0000000000049738                rt_timer_init
+                0x0000000000049740       0x4e build/kernel/src/timer.o
+                0x0000000000049740                rt_timer_init
  .text.rt_timer_detach
-                0x0000000000049786       0x2a build/kernel/src/timer.o
-                0x0000000000049786                rt_timer_detach
+                0x000000000004978e       0x2a build/kernel/src/timer.o
+                0x000000000004978e                rt_timer_detach
  .text.rt_timer_start
-                0x00000000000497b0       0x9a build/kernel/src/timer.o
-                0x00000000000497b0                rt_timer_start
+                0x00000000000497b8       0x9a build/kernel/src/timer.o
+                0x00000000000497b8                rt_timer_start
  .text.rt_timer_stop
-                0x000000000004984a       0x46 build/kernel/src/timer.o
-                0x000000000004984a                rt_timer_stop
+                0x0000000000049852       0x46 build/kernel/src/timer.o
+                0x0000000000049852                rt_timer_stop
  .text.rt_timer_control
-                0x0000000000049890       0x3e build/kernel/src/timer.o
-                0x0000000000049890                rt_timer_control
+                0x0000000000049898       0x3e build/kernel/src/timer.o
+                0x0000000000049898                rt_timer_control
  .text.rt_timer_check
-                0x00000000000498ce       0xb0 build/kernel/src/timer.o
-                0x00000000000498ce                rt_timer_check
+                0x00000000000498d6       0xb0 build/kernel/src/timer.o
+                0x00000000000498d6                rt_timer_check
  .text.rt_system_timer_init
-                0x000000000004997e        0xe build/kernel/src/timer.o
-                0x000000000004997e                rt_system_timer_init
+                0x0000000000049986        0xe build/kernel/src/timer.o
+                0x0000000000049986                rt_system_timer_init
  .text.rt_system_timer_thread_init
-                0x000000000004998c        0x2 build/kernel/src/timer.o
-                0x000000000004998c                rt_system_timer_thread_init
+                0x0000000000049994        0x2 build/kernel/src/timer.o
+                0x0000000000049994                rt_system_timer_thread_init
  .text.print_stack_frame
-                0x000000000004998e      0x1e0 build/kernel/libcpu/risc-v/scr1/interrupt.o
-                0x000000000004998e                print_stack_frame
+                0x0000000000049996      0x1e0 build/kernel/libcpu/risc-v/scr1/interrupt.o
+                0x0000000000049996                print_stack_frame
  .text.handle_trap
-                0x0000000000049b6e      0x1fa build/kernel/libcpu/risc-v/scr1/interrupt.o
-                0x0000000000049b6e                handle_trap
+                0x0000000000049b76      0x1fa build/kernel/libcpu/risc-v/scr1/interrupt.o
+                0x0000000000049b76                handle_trap
  .text.rt_hw_interrupt_init
-                0x0000000000049d68       0x1c build/kernel/libcpu/risc-v/scr1/interrupt.o
-                0x0000000000049d68                rt_hw_interrupt_init
+                0x0000000000049d70       0x1c build/kernel/libcpu/risc-v/scr1/interrupt.o
+                0x0000000000049d70                rt_hw_interrupt_init
  .text.rt_hw_interrupt_mask
-                0x0000000000049d84        0x4 build/kernel/libcpu/risc-v/scr1/interrupt.o
-                0x0000000000049d84                rt_hw_interrupt_mask
+                0x0000000000049d8c        0x4 build/kernel/libcpu/risc-v/scr1/interrupt.o
+                0x0000000000049d8c                rt_hw_interrupt_mask
  .text.rt_hw_interrupt_umask
-                0x0000000000049d88        0x4 build/kernel/libcpu/risc-v/scr1/interrupt.o
-                0x0000000000049d88                rt_hw_interrupt_umask
+                0x0000000000049d90        0x4 build/kernel/libcpu/risc-v/scr1/interrupt.o
+                0x0000000000049d90                rt_hw_interrupt_umask
  .text.rt_hw_interrupt_install
-                0x0000000000049d8c       0x34 build/kernel/libcpu/risc-v/scr1/interrupt.o
-                0x0000000000049d8c                rt_hw_interrupt_install
+                0x0000000000049d94       0x34 build/kernel/libcpu/risc-v/scr1/interrupt.o
+                0x0000000000049d94                rt_hw_interrupt_install
  .text.rt_soft_interrupt_install
-                0x0000000000049dc0       0x14 build/kernel/libcpu/risc-v/scr1/interrupt.o
-                0x0000000000049dc0                rt_soft_interrupt_install
+                0x0000000000049dc8       0x14 build/kernel/libcpu/risc-v/scr1/interrupt.o
+                0x0000000000049dc8                rt_soft_interrupt_install
  .text.rt_hw_stack_init
-                0x0000000000049dd4       0x34 build/kernel/libcpu/risc-v/scr1/stack.o
-                0x0000000000049dd4                rt_hw_stack_init
- .text          0x0000000000049e08      0x13e build/kernel/libcpu/risc-v/scr1/context_gcc.o
-                0x0000000000049e08                rt_hw_interrupt_disable
-                0x0000000000049e0e                rt_hw_interrupt_enable
-                0x0000000000049e14                rt_hw_context_switch
-                0x0000000000049ebe                rt_hw_context_switch_to
-                0x0000000000049f0e                rt_hw_context_switch_interrupt
- *fill*         0x0000000000049f46       0x3a 
+                0x0000000000049ddc       0x34 build/kernel/libcpu/risc-v/scr1/stack.o
+                0x0000000000049ddc                rt_hw_stack_init
+ .text          0x0000000000049e10      0x13e build/kernel/libcpu/risc-v/scr1/context_gcc.o
+                0x0000000000049e10                rt_hw_interrupt_disable
+                0x0000000000049e16                rt_hw_interrupt_enable
+                0x0000000000049e1c                rt_hw_context_switch
+                0x0000000000049ec6                rt_hw_context_switch_to
+                0x0000000000049f16                rt_hw_context_switch_interrupt
+ *fill*         0x0000000000049f4e       0x32 
  .text.entry    0x0000000000049f80       0xf6 build/kernel/libcpu/risc-v/scr1/entry_gcc.o
                 0x0000000000049f80                trap_entry
  .text.rt_i2c_core_init
@@ -5768,7 +5768,7 @@ END GROUP
                 0x000000000007c000                PROVIDE (_heap_end = .)
 OUTPUT(rtthread.elf elf32-littleriscv)
 
-.debug_info     0x0000000000000000    0x4023f
+.debug_info     0x0000000000000000    0x40254
  .debug_info    0x0000000000000000      0x6f5 build/common/hal/hal/lib/CMSIS/Device/RV1106/Source/Templates/system_rv1106.o
  .debug_info    0x00000000000006f5      0x73b build/common/hal/hal/lib/hal/src/hal_base.o
  .debug_info    0x0000000000000e30      0x15d build/common/hal/hal/lib/hal/src/hal_base_ex.o
@@ -5807,31 +5807,31 @@ OUTPUT(rtthread.elf elf32-littleriscv)
  .debug_info    0x000000000002679f     0x27dc build/common/drivers/isp3/drv_isp_module.o
  .debug_info    0x0000000000028f7b      0x6e6 build/common/drivers/isp3/isp3.o
  .debug_info    0x0000000000029661      0x1be build/common/drivers/isp3/isp3_external.o
- .debug_info    0x000000000002981f     0x18b9 build/applications/battery-ipc/isp3a_readonly.o
- .debug_info    0x000000000002b0d8     0x64e2 build/applications/battery-ipc/stream.o
- .debug_info    0x00000000000315ba      0x449 build/applications/start_app/application.o
- .debug_info    0x0000000000031a03      0x476 build/kernel/src/clock.o
- .debug_info    0x0000000000031e79      0x16b build/kernel/src/components.o
- .debug_info    0x0000000000031fe4      0xa70 build/kernel/src/device.o
- .debug_info    0x0000000000032a54      0x767 build/kernel/src/idle.o
- .debug_info    0x00000000000331bb     0x2633 build/kernel/src/ipc.o
- .debug_info    0x00000000000357ee      0x1b7 build/kernel/src/irq.o
- .debug_info    0x00000000000359a5     0x15fe build/kernel/src/kservice.o
- .debug_info    0x0000000000036fa3      0x833 build/kernel/src/mem.o
- .debug_info    0x00000000000377d6      0x8a6 build/kernel/src/object.o
- .debug_info    0x000000000003807c      0x88f build/kernel/src/scheduler.o
- .debug_info    0x000000000003890b     0x12ca build/kernel/src/thread.o
- .debug_info    0x0000000000039bd5      0xb72 build/kernel/src/timer.o
- .debug_info    0x000000000003a747     0x1057 build/kernel/libcpu/risc-v/scr1/interrupt.o
- .debug_info    0x000000000003b79e      0x2f1 build/kernel/libcpu/risc-v/scr1/stack.o
- .debug_info    0x000000000003ba8f      0xb2b build/kernel/components/drivers/i2c/i2c_core.o
- .debug_info    0x000000000003c5ba      0xa3c build/kernel/components/drivers/i2c/i2c_dev.o
- .debug_info    0x000000000003cff6      0xa60 build/kernel/components/drivers/misc/pin.o
- .debug_info    0x000000000003da56      0x78e build/kernel/components/drivers/misc/adc.o
- .debug_info    0x000000000003e1e4      0x8ee build/kernel/components/drivers/misc/rt_drv_pwm.o
- .debug_info    0x000000000003ead2     0x1046 build/kernel/components/drivers/serial/serial.o
- .debug_info    0x000000000003fb18      0x670 build/kernel/components/drivers/src/completion.o
- .debug_info    0x0000000000040188       0xb7 build/kernel/components/libc/compilers/newlib/libc.o
+ .debug_info    0x000000000002981f     0x18ce build/applications/battery-ipc/isp3a_readonly.o
+ .debug_info    0x000000000002b0ed     0x64e2 build/applications/battery-ipc/stream.o
+ .debug_info    0x00000000000315cf      0x449 build/applications/start_app/application.o
+ .debug_info    0x0000000000031a18      0x476 build/kernel/src/clock.o
+ .debug_info    0x0000000000031e8e      0x16b build/kernel/src/components.o
+ .debug_info    0x0000000000031ff9      0xa70 build/kernel/src/device.o
+ .debug_info    0x0000000000032a69      0x767 build/kernel/src/idle.o
+ .debug_info    0x00000000000331d0     0x2633 build/kernel/src/ipc.o
+ .debug_info    0x0000000000035803      0x1b7 build/kernel/src/irq.o
+ .debug_info    0x00000000000359ba     0x15fe build/kernel/src/kservice.o
+ .debug_info    0x0000000000036fb8      0x833 build/kernel/src/mem.o
+ .debug_info    0x00000000000377eb      0x8a6 build/kernel/src/object.o
+ .debug_info    0x0000000000038091      0x88f build/kernel/src/scheduler.o
+ .debug_info    0x0000000000038920     0x12ca build/kernel/src/thread.o
+ .debug_info    0x0000000000039bea      0xb72 build/kernel/src/timer.o
+ .debug_info    0x000000000003a75c     0x1057 build/kernel/libcpu/risc-v/scr1/interrupt.o
+ .debug_info    0x000000000003b7b3      0x2f1 build/kernel/libcpu/risc-v/scr1/stack.o
+ .debug_info    0x000000000003baa4      0xb2b build/kernel/components/drivers/i2c/i2c_core.o
+ .debug_info    0x000000000003c5cf      0xa3c build/kernel/components/drivers/i2c/i2c_dev.o
+ .debug_info    0x000000000003d00b      0xa60 build/kernel/components/drivers/misc/pin.o
+ .debug_info    0x000000000003da6b      0x78e build/kernel/components/drivers/misc/adc.o
+ .debug_info    0x000000000003e1f9      0x8ee build/kernel/components/drivers/misc/rt_drv_pwm.o
+ .debug_info    0x000000000003eae7     0x1046 build/kernel/components/drivers/serial/serial.o
+ .debug_info    0x000000000003fb2d      0x670 build/kernel/components/drivers/src/completion.o
+ .debug_info    0x000000000004019d       0xb7 build/kernel/components/libc/compilers/newlib/libc.o
 
 .debug_abbrev   0x0000000000000000     0xa289
  .debug_abbrev  0x0000000000000000      0x211 build/common/hal/hal/lib/CMSIS/Device/RV1106/Source/Templates/system_rv1106.o
@@ -6149,7 +6149,7 @@ OUTPUT(rtthread.elf elf32-littleriscv)
  .debug_ranges  0x0000000000002a88       0x70 build/kernel/components/drivers/src/completion.o
  .debug_ranges  0x0000000000002af8       0x10 build/kernel/components/libc/compilers/newlib/libc.o
 
-.debug_line     0x0000000000000000    0x2f3f6
+.debug_line     0x0000000000000000    0x2f3fc
  .debug_line    0x0000000000000000      0x4f3 build/common/hal/hal/lib/CMSIS/Device/RV1106/Source/Templates/system_rv1106.o
  .debug_line    0x00000000000004f3      0x6aa build/common/hal/hal/lib/hal/src/hal_base.o
  .debug_line    0x0000000000000b9d      0x3e2 build/common/hal/hal/lib/hal/src/hal_base_ex.o
@@ -6188,31 +6188,31 @@ OUTPUT(rtthread.elf elf32-littleriscv)
  .debug_line    0x000000000001c3ac     0x1d89 build/common/drivers/isp3/drv_isp_module.o
  .debug_line    0x000000000001e135      0x4e2 build/common/drivers/isp3/isp3.o
  .debug_line    0x000000000001e617      0x3e4 build/common/drivers/isp3/isp3_external.o
- .debug_line    0x000000000001e9fb     0x147f build/applications/battery-ipc/isp3a_readonly.o
- .debug_line    0x000000000001fe7a      0x6f8 build/applications/battery-ipc/stream.o
- .debug_line    0x0000000000020572      0x1ac build/applications/start_app/application.o
- .debug_line    0x000000000002071e      0x289 build/kernel/src/clock.o
- .debug_line    0x00000000000209a7      0x245 build/kernel/src/components.o
- .debug_line    0x0000000000020bec      0x9d1 build/kernel/src/device.o
- .debug_line    0x00000000000215bd      0x5c0 build/kernel/src/idle.o
- .debug_line    0x0000000000021b7d     0x339c build/kernel/src/ipc.o
- .debug_line    0x0000000000024f19      0x2c4 build/kernel/src/irq.o
- .debug_line    0x00000000000251dd     0x2188 build/kernel/src/kservice.o
- .debug_line    0x0000000000027365      0xd5b build/kernel/src/mem.o
- .debug_line    0x00000000000280c0      0xa7a build/kernel/src/object.o
- .debug_line    0x0000000000028b3a      0x8c5 build/kernel/src/scheduler.o
- .debug_line    0x00000000000293ff     0x1368 build/kernel/src/thread.o
- .debug_line    0x000000000002a767      0xcd4 build/kernel/src/timer.o
- .debug_line    0x000000000002b43b      0xb56 build/kernel/libcpu/risc-v/scr1/interrupt.o
- .debug_line    0x000000000002bf91      0x225 build/kernel/libcpu/risc-v/scr1/stack.o
- .debug_line    0x000000000002c1b6      0x4f5 build/kernel/components/drivers/i2c/i2c_core.o
- .debug_line    0x000000000002c6ab      0x444 build/kernel/components/drivers/i2c/i2c_dev.o
- .debug_line    0x000000000002caef      0x5f8 build/kernel/components/drivers/misc/pin.o
- .debug_line    0x000000000002d0e7      0x50d build/kernel/components/drivers/misc/adc.o
- .debug_line    0x000000000002d5f4      0x692 build/kernel/components/drivers/misc/rt_drv_pwm.o
- .debug_line    0x000000000002dc86     0x116f build/kernel/components/drivers/serial/serial.o
- .debug_line    0x000000000002edf5      0x4db build/kernel/components/drivers/src/completion.o
- .debug_line    0x000000000002f2d0      0x126 build/kernel/components/libc/compilers/newlib/libc.o
+ .debug_line    0x000000000001e9fb     0x1485 build/applications/battery-ipc/isp3a_readonly.o
+ .debug_line    0x000000000001fe80      0x6f8 build/applications/battery-ipc/stream.o
+ .debug_line    0x0000000000020578      0x1ac build/applications/start_app/application.o
+ .debug_line    0x0000000000020724      0x289 build/kernel/src/clock.o
+ .debug_line    0x00000000000209ad      0x245 build/kernel/src/components.o
+ .debug_line    0x0000000000020bf2      0x9d1 build/kernel/src/device.o
+ .debug_line    0x00000000000215c3      0x5c0 build/kernel/src/idle.o
+ .debug_line    0x0000000000021b83     0x339c build/kernel/src/ipc.o
+ .debug_line    0x0000000000024f1f      0x2c4 build/kernel/src/irq.o
+ .debug_line    0x00000000000251e3     0x2188 build/kernel/src/kservice.o
+ .debug_line    0x000000000002736b      0xd5b build/kernel/src/mem.o
+ .debug_line    0x00000000000280c6      0xa7a build/kernel/src/object.o
+ .debug_line    0x0000000000028b40      0x8c5 build/kernel/src/scheduler.o
+ .debug_line    0x0000000000029405     0x1368 build/kernel/src/thread.o
+ .debug_line    0x000000000002a76d      0xcd4 build/kernel/src/timer.o
+ .debug_line    0x000000000002b441      0xb56 build/kernel/libcpu/risc-v/scr1/interrupt.o
+ .debug_line    0x000000000002bf97      0x225 build/kernel/libcpu/risc-v/scr1/stack.o
+ .debug_line    0x000000000002c1bc      0x4f5 build/kernel/components/drivers/i2c/i2c_core.o
+ .debug_line    0x000000000002c6b1      0x444 build/kernel/components/drivers/i2c/i2c_dev.o
+ .debug_line    0x000000000002caf5      0x5f8 build/kernel/components/drivers/misc/pin.o
+ .debug_line    0x000000000002d0ed      0x50d build/kernel/components/drivers/misc/adc.o
+ .debug_line    0x000000000002d5fa      0x692 build/kernel/components/drivers/misc/rt_drv_pwm.o
+ .debug_line    0x000000000002dc8c     0x116f build/kernel/components/drivers/serial/serial.o
+ .debug_line    0x000000000002edfb      0x4db build/kernel/components/drivers/src/completion.o
+ .debug_line    0x000000000002f2d6      0x126 build/kernel/components/libc/compilers/newlib/libc.o
 
 .debug_str      0x0000000000000000     0xe957
  .debug_str     0x0000000000000000      0x7ee build/common/hal/hal/lib/CMSIS/Device/RV1106/Source/Templates/system_rv1106.o
