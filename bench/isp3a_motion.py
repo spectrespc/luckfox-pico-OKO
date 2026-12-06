@@ -27,20 +27,42 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def motion_cycle(t, n, timeout):
     # MD mode: ae_wakeup_mode=0, run_count=0, max_run_count=-1.
+    # quiet_timeout_s=0: the R3 motion test must wake only on the BAY3D MD,
+    # not on the divinus quiet heartbeat (which otherwise fires at ~10 s).
     core.run_once(t, "devmem 0x1001c0c 32 0; devmem 0x1001c10 32 0; "
-                     "devmem 0x1001c14 32 0xffffffff", timeout=10.0)
+                     "devmem 0x1001c14 32 0xffffffff; "
+                     "devmem 0x1001c24 32 0", timeout=10.0)
     pre = core.probe_once(t)
-    print("WAVE NOW: event %d, wave in front of the lens for ~10 s" % n)
-    sys.stdout.flush()
-    time.sleep(0.5)
-    try:
-        core.run_once(t, "sync; echo mem > /sys/power/state", timeout=6.0)
-    except Exception:  # noqa: BLE001
-        pass
-    down_at = core.wait_down(40.0)
+    down_at = None
+    last_err = None
+    # Motion during "echo mem" aborts the suspend entry: the MCU sees the wave
+    # and sends AP_RESUME before the SoC powers down, so the API never drops
+    # and wait_down misses the (zero-length) sleep.  Let the scene settle and
+    # re-arm; 1 s was not enough and burned three attempts in a row.
+    for attempt in range(1, 7):
+        cmd = ("devmem 0x1001c0c 32 0; devmem 0x1001c10 32 0; "
+               "devmem 0x1001c14 32 0xffffffff; devmem 0x1001c24 32 0; "
+               "sync; echo mem > /sys/power/state")
+        try:
+            core.run_once(t, cmd, timeout=6.0)
+        except Exception as err:  # noqa: BLE001
+            last_err = str(err)
+        down_at = core.wait_down(20.0)
+        if down_at is not None:
+            break
+        time.sleep(5.0)
     if down_at is None:
-        return {"n": n, "pass": False, "error": "AP did not suspend"}
-    print("AP in WFI; wave now, waiting for MCU AP_RESUME...")
+        info = ""
+        try:
+            info = core.run_once(t, "dmesg | tail -25", timeout=10.0)
+        except Exception:  # noqa: BLE001
+            pass
+        return {"n": n, "pass": False,
+                "error": "AP did not suspend (3 attempts, %s)" % last_err,
+                "dmesg_tail": info[-600:]}
+    # The wave must happen only after the AP is in WFI; an early wave wakes
+    # the MCU before the "down" sample and the cycle looks like no suspend.
+    print("WAVE NOW: event %d, AP in WFI; wave for ~10 s" % n)
     sys.stdout.flush()
     up_at = core.wait_up(timeout)
     if up_at is None:
@@ -110,10 +132,12 @@ def main():
         for n in range(1, args.events + 1):
             result = motion_cycle(args.transport, n, args.timeout)
             events.append(result)
-            print("event %d: %s checks=%s wall=%ss aov=%s"
+            print("event %d: %s checks=%s wall=%ss aov=%s err=%s"
                   % (n, "PASS" if result.get("pass") else "FAIL",
                      result.get("checks"), result.get("wake_wall_s"),
-                     result.get("aov_state")))
+                     result.get("aov_state"), result.get("error")))
+            if result.get("dmesg_tail"):
+                print("  dmesg: %s" % result["dmesg_tail"].replace("\n", " | ")[-400:])
     finally:
         mcu.cleanup(args.transport)
 

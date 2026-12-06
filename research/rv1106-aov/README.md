@@ -1429,3 +1429,73 @@ sha256sum research/rv1106-aov/snapshot/rockchip-docs-aiglass/*/*.pdf
   `keep-mcu` (`rockchip_thunderboot_service`), `fast_resume=media` и
   ускоренный exec-resume в divinus, `bench/tb_wake_cycle.py` и обновлённые
   bench-инструменты.
+
+## R5: итог keep-media ISP3A (ветка `research/aov-isp3a-keepmedia`, 2026-12-06)
+
+Ветка от `main`, в `main` не мержится. Профиль
+`BoardConfig-...-SC230AI-ISP3A.mk`: main U-Boot/busybox, 1M idblock,
+MCU-борд `oko-isp3a-sc230ai-ADC`; DUT — `rootfs-main-busybox.img`
+(KI-085), ядро с гейтами keep-media.
+
+**Гипотезы.**
+
+- **H1 (ISP-конвейер и 3A живут во сне) — подтверждено.** R2-гейт
+  `bench/isp3a_mcu_cycle.py` (mode 5): 10/10 циклов, сон 10.03–10.05 с,
+  ring `magic_ok=True`, в каждом цикле свежие POLL с меняющимися BAY3D
+  LODIF/HIDIF и AE/AWB, `mipi/fsfe/sfc/ubi=0`. При
+  `keep_media_suspend=1` rkisp/rkcif/sc230ai/i2c-rk3x не разбирают
+  конвейер SC230AI→CSI2→rkcif→rkisp на suspend, и MCU читает 3A-регистры
+  без владения ISP.
+- **H2 (3A без владения ISP) — подтверждено с оговоркой.** Read-only loop
+  публикует `rtt_2a_res` и DDR-ring; абсолютные значения с AP-3A
+  (rkaiq) не сверялись, доказана пригодность для MD и изменение
+  статистики, а не калибровка.
+- **H3 (wake ≤100 мс) — не подтверждено end-to-end.** Решение MCU
+  (дебаунс + mailbox) укладывается в ≤60 мс, но путь
+  AP_RESUME→API/кадр занимает 2.9–41.8 с (exec-resume, media, сеть).
+  Для продукта нужен отдельный бюджет resume-пути, а не только MCU.
+
+**R3 — детекция.** `bench/isp3a_motion.py --events 20` → **20/20 PASS**:
+AP в WFI, MCU по BAY3D ловит реальное движение и шлёт AP_RESUME;
+`aov_state=alwayson_motion`, ring RESUME `md=1`, `mipi/fsfe/sfc/ubi=0`;
+wall от suspend до API 2.91–41.75 с (медиана 5.69, среднее 12.06).
+В первом прогоне 3 события подряд дали «AP did not suspend»: движение в
+момент `echo mem` абортирует вход в сон (AP получает AP_RESUME до
+power-down, `wait_down` не видит down). Это артефакт харнеса, не дефект
+MCU; повторная арминга теперь ждёт 5 с (`isp3a_motion.py`), после чего
+20/20.
+
+**R4 — энергия (INA3221 CH3, ESP32-мост).**
+
+- alwayson + keep-media (режим детекции), 60-мин соак
+  `sleep_power.py --scenario alwayson --aov-seconds 3600 --aov-keep-isp
+  --heartbeat-seconds 30 --fast-resume exec`: полка suspend
+  p10/p50 ≈ 146/204 мА (mean 205), awake p50 ≈ 256 мА; MCU-ring
+  показывает свежие POLL/RESUME, т.е. ISP действительно работал во сне.
+  Артефакт — `output/bench/power/20261206-114510-alwayson/`.
+- alwayson без keep-media (только quiet-heartbeat 30 с): полка
+  77.6/80.4 мА (p10/p50, mean 111.6 с учётом wake), awake mean 237.5 мА.
+- proxy-продукт (10-с цикл, fast_resume=media): ~100 мА средняя,
+  Ethernet/API в wake-окне недоступны.
+- Вердикт: **NO-GO по продуктовой энергии** (планка 80 мА; стоп-порог
+  150 мА для keep-media превышен). **Режим детекции — GO
+  функционально**: MD + read-only 3A + AP_RESUME работают 20/20;
+  продуктовая планка 80 мА к нему не применяется.
+
+**RTC-wake опровергнут (KI-086).** Alarm срабатывает
+(`RTC_STATUS0` bit4=1, `INT0_EN=0xff`), но GIC SPI 98 остаётся 0/0;
+AP будится только MCU-детекцией.
+
+**Интеграционные разрывы (KI-087).** `aov_keep_isp` в divinus управляет
+только userspace `services_stop`; kernel-sysfs `keep_media_suspend`
+пишется вручную (`echo 1 > .../keep_media_suspend`, иначе полка ~80 мА
+и MCU не видит свежих 3A). Кроме того, установленный на DUT
+`/oem/usr/bin/divinus` был старой сборкой без `meta_write_quiet`
+(`quiet_timeout_s` в `meta.img` = `0xffffffff`, HB не срабатывал);
+новая divinus ставится на стенд вручную, `oem.img` в `output/image/`
+ещё старый. Для продукта нужны: API→sysfs keep-media, `meta_write_quiet`
+в oem-образе и когерентный профиль.
+
+**Осталось за скоупом R5:** сверка 3A с AP-3A, end-to-end resume-бюджет,
+выключение MI/VENC в сне для снижения полки, 2-часовой соак без
+SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.

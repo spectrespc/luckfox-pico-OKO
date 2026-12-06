@@ -71,6 +71,8 @@
 #define MMC_DRIVER_DIR "/sys/bus/platform/drivers/dwmmc_rockchip"
 #define MMC_DEVICE "ffaa0000.mmc"
 #define META_IMAGE_PATH "/oem/usr/share/oko/meta.img"
+/* wakeup_param_info.quiet_timeout_s inside the reserved meta block. */
+#define AOV_QUIET_META_ADDR 0x01001c24UL
 #define META_ADDR 0x1000000UL
 #define META_MAP_SIZE 0x60000UL
 #define META_TAG 0x544d4b52U /* "RKMT" */
@@ -627,6 +629,28 @@ static void aov_reset_kernel_mode(void)
     }
 }
 
+/*
+ * The AP -> MCU idle timeout: after load_meta_image() copies the meta blob,
+ * write quiet_timeout_s so the read-only MCU sends CMD_MCU_HEARTBEAT when
+ * BAY3D sees no motion for that many seconds.  /dev/mem is uncached and the
+ * MCU invalidates this field before each capture window.
+ */
+static void meta_write_quiet(unsigned int seconds)
+{
+    int fd = open("/dev/mem", O_RDWR | O_SYNC);
+
+    if (fd < 0)
+    {
+        HAL_WARNING("sleep", "quiet meta: open /dev/mem: %s\n",
+                    strerror(errno));
+        return;
+    }
+    if (pwrite(fd, &seconds, sizeof(seconds), (off_t)AOV_QUIET_META_ADDR) !=
+        (ssize_t)sizeof(seconds))
+        HAL_WARNING("sleep", "quiet meta write: %s\n", strerror(errno));
+    close(fd);
+}
+
 static void aov_prepare(void)
 {
     sleep_aov_mode mode = app_config.sleep_aov_mode;
@@ -692,7 +716,8 @@ static void aov_prepare(void)
 
         (void)sysfs_write_str(AOV_MODE_PATH, "alwayson\n");
         (void)sysfs_write_uint(AOV_MCU_HEARTBEAT_PATH, hb);
-        HAL_INFO("sleep", "AOV alwayson mode armed (RTC watchdog %u s)\n", hb);
+        meta_write_quiet(hb);
+        HAL_INFO("sleep", "AOV alwayson mode armed (MCU quiet %u s)\n", hb);
     }
     else
     {

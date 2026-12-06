@@ -14,5 +14,9 @@ struct wakeup_param_info {
 	int32_t arm_max_run_count;
 
 	uint32_t crc32;
+	/* Research quiet-wake timeout; 0 disables.  Written by divinus via
+	 * /dev/mem after the meta copy; the MCU sends CMD_MCU_HEARTBEAT when
+	 * BAY3D sees no motion for this many seconds. */
+	uint32_t quiet_timeout_s;
 };
 #endif // #ifndef __RK_META_WAKEUP_PARAM_

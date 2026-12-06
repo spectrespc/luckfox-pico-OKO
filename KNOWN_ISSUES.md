@@ -1332,8 +1332,20 @@
   (`aov_state=alwayson_motion`, ring motion/resume, `lodif/hidif`
   изменились, `mipi/fsfe/sfc/ubi=0`, wall 10.58 с; внутренняя задержка
   MCU ≤60 мс). Ветка продолжается как исследование детекции; полный
-  R3 на 20 событий — следующий шаг. Статус: **исследование детекции
-  (2026-12-05)**, в `main` не мержится.
+  R3 на 20 событий — следующий шаг. 2026-12-06 R5: R3
+  `bench/isp3a_motion.py --events 20` — **20/20 PASS** (wall
+  2.91–41.75 с, медиана 5.69; ring RESUME `md=1`,
+  `mipi/fsfe/sfc/ubi=0`); в первом прогоне 3 отказа «AP did not
+  suspend» — движение в момент `echo mem` абортирует вход (AP получает
+  AP_RESUME до power-down), харнес переармируется с паузой 5 с, дефект
+  MCU не подтверждён. R4: 60-мин соак alwayson+keep-media — полка
+  suspend p10/p50 ≈146/204 мА (mean 205), awake p50 ≈256; alwayson без
+  keep-media — 77.6/80.4 мА; proxy-продукт — ~100 мА. Стоп-порог
+  150 мА и планка 80 мА превышены → **NO-GO продукт**; детекция
+  функционально **GO**. H3 «wake ≤100 мс» не подтверждён end-to-end
+  (wall 2.9–41.8 с). KI-087: `aov_keep_isp` доходит только до userspace,
+  kernel-sysfs `keep_media_suspend` выставляется вручную.
+  Статус: **исследование детекции (2026-12-06)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
   free-space fixup.**
@@ -1376,6 +1388,22 @@
   нужен HW/PMU/secure-wake-line, драйверной правкой не решается.
   Статус: **закрыто/опровергнуто (2026-12-05)**; камера будится только
   MCU-детекцией, ветка детекции продолжается.
+
+- **KI-087. ISP3A-детекция: флаги API/divinus не доходят до kernel-sysfs.**
+  `aov_keep_isp` в divinus управляет только userspace `services_stop`;
+  kernel-sysfs `keep_media_suspend` не пишется и на стенде выставляется
+  вручную (`echo 1 > /sys/devices/platform/rockchip-suspend/
+  keep_media_suspend`). Без него полка ~80 мА, но MCU не видит свежих
+  3A (ISP разобран на suspend). Второй разрыв: на DUT в
+  `/oem/usr/bin/divinus` стояла старая сборка без `meta_write_quiet`,
+  `quiet_timeout_s` в `meta.img` = `0xffffffff`, поэтому
+  quiet-heartbeat (30 с) не срабатывал и AP спал до движения; новая
+  divinus (896 872 Б, строка `AOV alwayson mode armed (MCU quiet %u s)`)
+  ставится на стенд вручную, `output/image/oem.img` и
+  `update-isp3a*.img` ещё содержат старую. Продуктовый фикс:
+  API→`keep_media_suspend`, `meta_write_quiet` в oem-образе,
+  пересборка `oem`/`update` образов. Статус: **open (обход применён на
+  стенде)**.
 
 ## English
 
@@ -1466,8 +1494,20 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   alwayson_motion`, ring motion/resume, `lodif/hidif` changed,
   `mipi/fsfe/sfc/ubi=0`, wall 10.58 s; MCU internal latency ≤60 ms).  The
   branch continues as detection research; the full 20-event R3 is the next
-  step.  Status: **detection research (2026-12-05)**, never merged into
-  `main`.
+  step.  2026-12-06 R5: R3 `bench/isp3a_motion.py --events 20` is
+  **20/20 PASS** (wall 2.91–41.75 s, median 5.69; ring RESUME `md=1`,
+  `mipi/fsfe/sfc/ubi=0`); the first run had 3 "AP did not suspend"
+  failures — motion during `echo mem` aborts the entry (the AP receives
+  AP_RESUME before power-down), and the harness now re-arms after 5 s; no
+  MCU defect was confirmed.  R4: the 60-minute alwayson+keep-media soak
+  shows a suspend shelf p10/p50 ≈146/204 mA (mean 205), awake p50 ≈256;
+  alwayson without keep-media is 77.6/80.4 mA and the proxy product
+  ~100 mA.  The 150 mA stop threshold and the 80 mA bar are exceeded →
+  **product NO-GO**; detection is functionally **GO**.  H3 "wake ≤100 ms"
+  is not confirmed end-to-end (wall 2.9–41.8 s).  KI-087: `aov_keep_isp`
+  reaches only userspace and the kernel `keep_media_suspend` is set
+  manually.  Status: **detection research (2026-12-06)**, never merged
+  into `main`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
   free-space fixup.**
@@ -1511,6 +1551,23 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   **refuted**: it needs a HW/PMU/secure wake-line change, not a driver
   tweak.  Status: **closed/refuted (2026-12-05)**; the camera wakes only
   by MCU detection and the detection branch continues.
+
+- **KI-087. ISP3A detection: the API/divinus flags do not reach the
+  kernel sysfs.**
+  `aov_keep_isp` in divinus only drives the userspace `services_stop`; the
+  kernel `keep_media_suspend` is not written and is set by hand on the
+  bench (`echo 1 > /sys/devices/platform/rockchip-suspend/
+  keep_media_suspend`).  Without it the shelf is ~80 mA, but the MCU sees
+  no fresh 3A (the ISP is torn down on suspend).  Second gap: the DUT
+  `/oem/usr/bin/divinus` was an old build without `meta_write_quiet`, so
+  `quiet_timeout_s` in `meta.img` stayed `0xffffffff` and the 30 s
+  quiet-heartbeat never fired (the AP slept until motion); the new divinus
+  (896,872 B, string `AOV alwayson mode armed (MCU quiet %u s)`) is
+  installed on the bench by hand, while `output/image/oem.img` and
+  `update-isp3a*.img` still carry the old one.  Product fix: wire the API
+  to `keep_media_suspend`, ship `meta_write_quiet` in the oem image and
+  rebuild the `oem`/`update` images.  Status: **open (bench workaround
+  applied)**.
 
 ### Functional limitations
 

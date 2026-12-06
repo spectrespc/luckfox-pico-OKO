@@ -2195,6 +2195,32 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 - **bench:** `aov_resume_matrix.py` (alwayson scenario, `--meta-ae`, UART
   monitor) and `sleep_power.py` (alwayson scenario, `--fast-resume media`)
   updated; small `tftp_flash.py` fix.
+- **`research/aov-isp3a-keepmedia`: R3/R4/R5 — детекция GO, энергетика
+  NO-GO.** Quiet-heartbeat в MCU (`CMD_MCU_HEARTBEAT 0x1234560f`,
+  `ISP3A_LOG_HEARTBEAT`, `quiet_timeout_s` в `wakeup_param` по
+  `0x01001c24`) и `meta_write_quiet` в divinus: при
+  `aov_mode=alwayson` MCU будит AP после N секунд без движения по BAY3D.
+  `bench/isp3a_motion.py` переармирует вход в сон после движения в момент
+  `echo mem` (6 попыток × 5 с); `bench/sleep_power.py` сценарий `soak`
+  явно задаёт `aov_mode=proxy`, `aov_keep_isp=false` и
+  `fast_resume=exec`, чтобы конфиг alwayson не протекал. Стенд: R3 20/20
+  (wall 2.9–41.8 с), 60-мин соак alwayson+keep-media — полка
+  p10/p50 ≈146/204 мА, без keep — 78/80 мА; продуктовый вердикт NO-GO,
+  детекция GO. Документация: `research/rv1106-aov/README.md` §R5,
+  KI-084/KI-087, `FEATURES_UNVERIFIED.md`, план.
+- **`research/aov-isp3a-keepmedia`: R3/R4/R5 — detection GO, energy
+  NO-GO.** The MCU quiet heartbeat (`CMD_MCU_HEARTBEAT 0x1234560f`,
+  `ISP3A_LOG_HEARTBEAT`, `quiet_timeout_s` in `wakeup_param` at
+  `0x01001c24`) and divinus `meta_write_quiet` wake the AP after N seconds
+  without BAY3D motion in `aov_mode=alwayson`.  `bench/isp3a_motion.py`
+  re-arms the sleep entry after motion during `echo mem` (6 attempts ×
+  5 s); the `bench/sleep_power.py` `soak` scenario now sets
+  `aov_mode=proxy`, `aov_keep_isp=false` and `fast_resume=exec` so the
+  alwayson config does not leak in.  Bench: R3 20/20 (wall 2.9–41.8 s),
+  the 60-minute alwayson+keep-media soak shows a p10/p50 shelf of
+  ≈146/204 mA (no keep: 78/80 mA); the product verdict is NO-GO and
+  detection is GO.  Docs: `research/rv1106-aov/README.md` §R5,
+  KI-084/KI-087, `FEATURES_UNVERIFIED.md`, the plan.
 
 ## [0.4.0] — 2026-11-20
 

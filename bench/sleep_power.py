@@ -1336,9 +1336,15 @@ def scenario_soak(args, outdir, events):
             "enable": "true", "host": args.receiver,
             "url": "/ingest/frame", "interval": "3600"})
         set_quiet(False)
+        # The soak is the product reference: PMU timer wake, no MCU/ISP.
+        # Set aov_mode/fast_resume explicitly; otherwise the values left by
+        # the previous (ISP3A alwayson) run leak in -- aov_mode=alwayson with
+        # no MCU hangs the AP in WFI, and fast_resume=media keeps the HTTP API
+        # down during the whole wake window, so every sample looks offline.
         apply_sleep({
             "enable": "true", "pmu_timer_wake": "true",
-            "aov_mcu": "false", "aov_keep_isp": "false",
+            "aov_mcu": "false", "aov_mode": "proxy",
+            "aov_keep_isp": "false", "fast_resume": "exec",
             "idle_timeout_s": str(args.idle),
             "wake_interval_s": str(args.wake_interval),
             "wake_check_s": str(args.wake_check),
@@ -1346,7 +1352,11 @@ def scenario_soak(args, outdir, events):
             "heartbeat_retries": "3"})
         events.write("phase", phase="soak",
                      minutes=args.soak_minutes,
-                     receiver=receiver_started)
+                     receiver=receiver_started,
+                     aov_mode="proxy", aov_keep_isp=False,
+                     fast_resume="exec",
+                     wake_interval=args.wake_interval,
+                     wake_check=args.wake_check)
         deadline = time.time() + args.soak_minutes * 60
         last = None
         while time.time() < deadline:

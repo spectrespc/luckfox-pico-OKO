@@ -46,6 +46,7 @@
 #define CMD_AP_ALWAYSON_ENTER   0x12345610
 #define CMD_AP_ALWAYSON_EXIT    0x12345611
 #define CMD_MCU_ALWAYSON_READY  0x1234560e
+#define CMD_MCU_HEARTBEAT       0x1234560f
 
 /* One poll per half frame at the product 25 fps. */
 #define ISP3A_POLL_MS           20
@@ -195,6 +196,7 @@ struct isp3a_md_state {
 #define ISP3A_LOG_RESUME        4
 #define ISP3A_LOG_EXIT          5
 #define ISP3A_LOG_TIMEOUT       6
+#define ISP3A_LOG_HEARTBEAT     7
 
 struct isp3a_log_entry {
     uint32_t seq;
@@ -373,6 +375,7 @@ static rt_err_t isp3a_readonly_loop(void)
     struct isp3a_md_state md;
     uint32_t cmd;
     uint32_t force_start = 0;
+    uint32_t last_motion = 0;
     int motion;
     int next_enter = 0;
     int log_div = 0;
@@ -404,6 +407,12 @@ static rt_err_t isp3a_readonly_loop(void)
         rt_kprintf("isp3a: enter\n");
         isp3a_log_write(ISP3A_LOG_ENTER, NULL, NULL, 0);
         force_start = rt_tick_get();
+        last_motion = force_start;
+        /* divinus writes quiet_timeout_s through /dev/mem before "mem";
+         * invalidate only that field so the MCU sees the new value. */
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE,
+                             (void *)&wakeup_param->quiet_timeout_s,
+                             sizeof(wakeup_param->quiet_timeout_s));
         memset(&md, 0, sizeof(md));
 
         /*
@@ -429,6 +438,8 @@ static rt_err_t isp3a_readonly_loop(void)
             isp3a_read_stats(&stats);
             isp3a_publish_2a(&stats);
             motion = isp3a_md_update(&md, &stats);
+            if (motion)
+                last_motion = rt_tick_get();
             isp3a_log_write(ISP3A_LOG_POLL, &stats, &md, motion);
 
             if (++log_div >= 2) {
@@ -455,6 +466,23 @@ static rt_err_t isp3a_readonly_loop(void)
             if (wakeup_param->mcu_max_run_count != -1 &&
                 wakeup_param->mcu_run_count > wakeup_param->mcu_max_run_count)
                 motion = 1;
+
+            /*
+             * Quiet-wake fallback: no motion for quiet_timeout_s seconds.
+             * Send a distinct heartbeat command so the AP reports
+             * alwayson_heartbeat; motion still reports alwayson_motion.
+             */
+            if (!motion && wakeup_param->quiet_timeout_s &&
+                (int32_t)(rt_tick_get() - last_motion) >=
+                (int32_t)rt_tick_from_millisecond(
+                    wakeup_param->quiet_timeout_s * 1000)) {
+                isp3a_log_write(ISP3A_LOG_HEARTBEAT, &stats, &md, 0);
+                rt_kprintf("isp3a: quiet %us, heartbeat\n",
+                           wakeup_param->quiet_timeout_s);
+                isp3a_send_cmd(CMD_MCU_HEARTBEAT);
+                next_enter = isp3a_wait_exit();
+                break;
+            }
 
             if (motion) {
                 isp3a_log_write(ISP3A_LOG_RESUME, &stats, &md, 1);

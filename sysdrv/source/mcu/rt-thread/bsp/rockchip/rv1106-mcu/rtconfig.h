@@ -156,7 +156,7 @@
 
 /* RT-Thread board config */
 
-#define RT_BOARD_NAME "oko-wakeup-sc230ai-ADC"
+#define RT_BOARD_NAME "oko-isp3a-sc230ai-ADC"
 #define RT_USING_CAM_STREAM_ON_LATE
 
 /* RT-Thread rockchip common drivers */
@@ -315,6 +315,9 @@
 
 #define RT_USING_META_DDR_ADRESS 0x1000000
 #define RT_USING_RK_AOV
+#define RT_USING_RK_ALWAYSON
+/* RT_USING_RK_ALWAYSON_TEST_RESUME is not set */
+#define RT_USING_RK_ISP3A_READONLY
 /* RT_USING_RK_IOT_APP is not set */
 /* ENABLE_DUAL_TRACKING is not set */
 
