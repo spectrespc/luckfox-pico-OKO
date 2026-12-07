@@ -108,3 +108,13 @@
 &rtc {
 	rockchip,rtc-suspend-bypass;
 };
+
+/*
+ * KI-071: under the alwayson all-on clock state the SFC DMA times out when
+ * the rootfs/OSD is read while the ISP is streaming; the reset does not
+ * recover the following requests.  PIO keeps the NAND usable (slower) and
+ * is a test/fallback for the detection mode.
+ */
+&sfc {
+	rockchip,sfc-no-dma;
+};

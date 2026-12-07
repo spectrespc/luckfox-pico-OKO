@@ -1554,3 +1554,12 @@ SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.
   под уже стримящим ISP, а не сам keep-media/alwayson. Media-HB дешёвый
   и без SFC, но не отдаёт API. Далее: hybrid media(HB)/exec(motion),
   preload/pin libs перед exec или retry после reset в SFC-драйвере.
+
+## R9: SFC PIO как workaround KI-071 (2026-12-07)
+
+- **DMA** exec (R7): 41 SFC / 55 UBIFS за 60 мин; preload шрифтов/libs
+  (30 мин) — 67/34, не помог.
+- **PIO** (`rockchip,sfc-no-dma` в AOV DTS): 30-мин exec — **0 SFC /
+  0 UBIFS**, 41 resume, 1 `-ao-stale-`, p50 160.4 мА, restore True.
+- Причина: SFC DMA под стримящим ISP; PIO (CPU-поллинг) надёжен, но
+  NAND медленнее (boot/OTA). 2-часовой soak — следующий шаг.

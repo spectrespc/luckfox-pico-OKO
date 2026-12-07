@@ -385,6 +385,11 @@
   не сам keep/alwayson. Следующее: preload/pin libs при exec, retry
   после reset или hybrid media(HB)/exec(motion).
 
+2026-12-07 PIO: AOV DTS `rockchip,sfc-no-dma`; 30-мин exec —
+  0 SFC/0 UBIFS (41 resume, 1 `-ao-stale-`, p50 160 мА, restore True).
+  Причина — SFC DMA под стримящим ISP; PIO надёжен, но NAND медленнее
+  (boot/OTA). 2-часовой soak — далее.
+
 - **KI-072. Профиль `-AOV`: 1M-раскладка, handshake MCU и кадентность
   исправлены; открыт gate ISP-handover.** Hpmcu (117 КБ) + SPL + DDR + usbplug дают
   idblock ~300 КБ; продуктовый idblock 256K расширен до 1M, все разделы
@@ -2040,6 +2045,11 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   Conclusion: the exec/rootfs reads under the streaming ISP trigger the
   SFC DMA timeout, not keep/alwayson itself.  Next: preload/pin the libs
   for exec, retry after reset, or a hybrid media(HB)/exec(motion).
+
+2026-12-07 PIO: the AOV DTS `rockchip,sfc-no-dma`; the 30-minute
+  exec run gave 0 SFC/0 UBIFS (41 resumes, 1 `-ao-stale-`, p50 160 mA,
+  restore True).  The cause is the SFC DMA under the streaming ISP; PIO is
+  reliable but makes the NAND slower (boot/OTA).  The 2-hour soak is next.
 
 - **KI-072. `-AOV` profile: the 1M layout, the MCU handshake and the cadence
   are fixed; the ISP-handover gate stays open.** Hpmcu (117 KB) + SPL + DDR + usbplug

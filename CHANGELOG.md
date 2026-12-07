@@ -2311,6 +2311,15 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   does not come up in the HB window; the exec mode gives 41/55 at p50
   169.  The exec/rootfs reads under the streaming ISP trigger the SFC
   timeout.  Next: preload the libs, retry after reset, or a hybrid.
+- **R9/KI-071: SFC PIO как workaround.** AOV DTS `rockchip,sfc-no-dma`;
+  30-мин exec — 0 SFC/0 UBIFS (41 resume, 1 stale, p50 160 мА, restore
+  True) против DMA 41/55 и preload 67/34. PIO надёжен, но NAND медленнее;
+  2-часовой soak — далее.
+- **R9/KI-071: SFC PIO as the workaround.**  The AOV DTS
+  `rockchip,sfc-no-dma`; the 30-minute exec run gave 0 SFC/0 UBIFS
+  (41 resumes, 1 stale, p50 160 mA, restore True) versus DMA 41/55 and
+  preload 67/34.  PIO is reliable but slower for NAND; the 2-hour soak is
+  next.
 
 ## [0.4.0] — 2026-11-20
 
