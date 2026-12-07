@@ -2320,6 +2320,13 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   (41 resumes, 1 stale, p50 160 mA, restore True) versus DMA 41/55 and
   preload 67/34.  PIO is reliable but slower for NAND; the 2-hour soak is
   next.
+- **R10/KI-071: 2-часовой PIO soak чистый.** 139 resume, 0 SFC/0 UBIFS,
+  7 `-ao-stale-`, p50 172.8 мА, restore True — PIO-workaround подтверждён;
+  DMA-причина, цена медленного NAND и 7/139 ACK-пропусков открыты.
+- **R10/KI-071: the 2-hour PIO soak is clean.** 139 resumes, 0 SFC/0
+  UBIFS, 7 `-ao-stale-`, p50 172.8 mA, restore True — the PIO workaround
+  is confirmed; the DMA root cause, the slower-NAND cost and the 7/139
+  ACK misses remain open.
 
 ## [0.4.0] — 2026-11-20
 

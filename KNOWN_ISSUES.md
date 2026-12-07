@@ -390,6 +390,10 @@
   Причина — SFC DMA под стримящим ISP; PIO надёжен, но NAND медленнее
   (boot/OTA). 2-часовой soak — далее.
 
+2026-12-07 2ч PIO: 139 resume, 0 SFC/0 UBIFS, 7 `-ao-stale-`,
+  p50 172.8 мА, restore True — workaround подтверждён. DMA-причина и
+  цена (медленный NAND) остаются; остаточные ACK-пропуски 7/139 открыты.
+
 - **KI-072. Профиль `-AOV`: 1M-раскладка, handshake MCU и кадентность
   исправлены; открыт gate ISP-handover.** Hpmcu (117 КБ) + SPL + DDR + usbplug дают
   idblock ~300 КБ; продуктовый idblock 256K расширен до 1M, все разделы
@@ -2050,6 +2054,11 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   exec run gave 0 SFC/0 UBIFS (41 resumes, 1 `-ao-stale-`, p50 160 mA,
   restore True).  The cause is the SFC DMA under the streaming ISP; PIO is
   reliable but makes the NAND slower (boot/OTA).  The 2-hour soak is next.
+
+2026-12-07 2-hour PIO: 139 resumes, 0 SFC/0 UBIFS, 7 `-ao-stale-`,
+  p50 172.8 mA, restore True — the workaround is confirmed.  The DMA
+  root cause and the cost (slower NAND) remain; the residual ACK misses
+  (7/139) are open.
 
 - **KI-072. `-AOV` profile: the 1M layout, the MCU handshake and the cadence
   are fixed; the ISP-handover gate stays open.** Hpmcu (117 KB) + SPL + DDR + usbplug

@@ -1563,3 +1563,14 @@ SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.
   0 UBIFS**, 41 resume, 1 `-ao-stale-`, p50 160.4 мА, restore True.
 - Причина: SFC DMA под стримящим ISP; PIO (CPU-поллинг) надёжен, но
   NAND медленнее (boot/OTA). 2-часовой soak — следующий шаг.
+
+## R10: 2-часовой PIO soak (2026-12-07)
+
+- 139 resume, 138 интервалов (median 44.4 с, min 21.4, max 79.3);
+  **0 SFC / 0 UBIFS**, 7 `-ao-stale-` (ACK-guard отменял suspend, AP жив);
+  p50 172.8 мА (mean 166.9), restore True.
+- KI-071 workaround подтверждён: PIO убирает SFC/UBIFS на 2 ч. Цена —
+  NAND медленнее (boot/OTA); DMA-причина и остаточные ACK-пропуски
+  (7/139) остаются открытыми.
+- Далее: продуктовый PIO-vs-DMA trade-off, H2 (сверка AP-3A) или hybrid
+  media(HB)/exec(motion).
