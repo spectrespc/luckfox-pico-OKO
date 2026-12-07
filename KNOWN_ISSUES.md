@@ -373,6 +373,11 @@
   восстанавливает часы как раньше. Для закрытия KI-071 нужен длительный
   soak уже без этого регресса.
 
+2026-12-06 R7: 60-мин alwayson+keep-media соак с ACK-фиксом — 69
+  пробуждений, но 41 `SFC DMA timeout` и 55 `UBIFS error` на `ubi0:0`
+  (rootfs) в UART; `restore` не удался, power-cycle восстановил `rw` и
+  dmesg без ошибок. 2-часовой soak отложен до разбора SFC.
+
 - **KI-072. Профиль `-AOV`: 1M-раскладка, handshake MCU и кадентность
   исправлены; открыт gate ISP-handover.** Hpmcu (117 КБ) + SPL + DDR + usbplug дают
   idblock ~300 КБ; продуктовый idblock 256K расширен до 1M, все разделы
@@ -1457,7 +1462,9 @@
   `-EAGAIN` (suspend отменяется, AP остаётся жив). Проверено: после
   прошивки MCU входит в loop (`isp3a: t=...`), motion-resume и цикл идут;
   ветка stale-abort в коде. Статус: **исправлено на исследовательской
-  ветке (2026-12-06)**; длительный соак на стабильность — следующий шаг.
+  ветке (2026-12-06)**. R7 (60 мин): 69 HB-wake, silent-stop нет;
+  7 `-ao-stale-` (guard отменил suspend, AP остался жив); остаточные
+  пропуски ACK — открыты.
 
 ## English
 
@@ -1680,7 +1687,9 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   the AP stays alive).  Verified: after the flash the MCU enters the loop
   (`isp3a: t=...`), motion-resume and the cycle run; the stale-abort
   branch is in the code.  Status: **fixed on the research branch
-  (2026-12-06)**; a long stability soak is the next step.
+  (2026-12-06)**.  R7 (60 minutes): 69 HB wakes, no silent stop;
+  7 `-ao-stale-` events (the guard aborted the suspend and the AP stayed
+  alive); the residual ACK misses remain open.
 
 ### Functional limitations
 
@@ -2010,6 +2019,12 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   not call `clock_resume()` in the alwayson branch (keep all-on); the normal
   mem path still restores clocks as before. A long soak without this
   regression is needed to close KI-071.
+
+2026-12-06 R7: the 60-minute alwayson+keep-media soak with the ACK
+  fix produced 69 wakes but also 41 `SFC DMA timeout` and 55 `UBIFS
+  error` messages on `ubi0:0` (rootfs) in the UART; `restore` failed and a
+  power cycle restored `rw` and a clean dmesg.  The 2-hour soak is
+  deferred until the SFC issue is understood.
 
 - **KI-072. `-AOV` profile: the 1M layout, the MCU handshake and the cadence
   are fixed; the ISP-handover gate stays open.** Hpmcu (117 KB) + SPL + DDR + usbplug

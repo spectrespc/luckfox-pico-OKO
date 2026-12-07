@@ -2295,6 +2295,13 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   up to 1 s and, on a missing ack, does EXIT/`-ao-stale-`/`-EAGAIN`
   instead of a silent WFI.  The new idblock+boot are flashed; the MCU
   enters the loop, motion-resume and the cycle run.
+- **R7: 60-мин соак с ACK-фиксом.** 69 HB-wake, silent-stop нет;
+  7 `-ao-stale-` (guard отменил suspend, AP жив); p50 169 мА; при этом
+  41 SFC DMA timeout/55 UBIFS error (KI-071), 2-часовой soak отложен.
+- **R7: the 60-minute soak with the ACK fix.** 69 HB wakes, no silent
+  stop; 7 `-ao-stale-` events (the guard aborted the suspend and the AP
+  stayed alive); p50 169 mA; however 41 SFC DMA timeouts/55 UBIFS errors
+  (KI-071) appeared, so the 2-hour soak is deferred.
 
 ## [0.4.0] — 2026-11-20
 
