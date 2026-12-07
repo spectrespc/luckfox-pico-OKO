@@ -378,6 +378,13 @@
   (rootfs) в UART; `restore` не удался, power-cycle восстановил `rw` и
   dmesg без ошибок. 2-часовой soak отложен до разбора SFC.
 
+2026-12-07 media-режим: 30-мин alwayson с `fast_resume=media` —
+  0 SFC/0 UBIFS (против 41/55 exec), p50 83 мА, но API в wake-окне не
+  поднимается (sampler `resumes=0`; UART: HB-циклы, 2 `-ao-stale-`).
+  Вывод: SFC DMA timeout вызывает exec/чтение rootfs под стримящим ISP,
+  не сам keep/alwayson. Следующее: preload/pin libs при exec, retry
+  после reset или hybrid media(HB)/exec(motion).
+
 - **KI-072. Профиль `-AOV`: 1M-раскладка, handshake MCU и кадентность
   исправлены; открыт gate ISP-handover.** Hpmcu (117 КБ) + SPL + DDR + usbplug дают
   idblock ~300 КБ; продуктовый idblock 256K расширен до 1M, все разделы
@@ -2025,6 +2032,14 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   error` messages on `ubi0:0` (rootfs) in the UART; `restore` failed and a
   power cycle restored `rw` and a clean dmesg.  The 2-hour soak is
   deferred until the SFC issue is understood.
+
+2026-12-07 media mode: the 30-minute alwayson run with
+  `fast_resume=media` produced 0 SFC/0 UBIFS errors (vs 41/55 in exec),
+  p50 83 mA, but the API does not come up in the wake window (the sampler
+  reports `resumes=0`; the UART shows the HB cycles and 2 `-ao-stale-`).
+  Conclusion: the exec/rootfs reads under the streaming ISP trigger the
+  SFC DMA timeout, not keep/alwayson itself.  Next: preload/pin the libs
+  for exec, retry after reset, or a hybrid media(HB)/exec(motion).
 
 - **KI-072. `-AOV` profile: the 1M layout, the MCU handshake and the cadence
   are fixed; the ISP-handover gate stays open.** Hpmcu (117 KB) + SPL + DDR + usbplug

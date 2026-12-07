@@ -1542,3 +1542,15 @@ SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.
   alwayson+keep — KI-071; restore в конце не удался, power-cycle
   восстановил `rw`/dmesg без ошибок. 2-часовой KI-071 отложен до
   разбора SFC.
+
+## R8: media-vs-exec и триггер KI-071 (2026-12-07)
+
+- **exec** (R7, 60 мин): 41 `SFC DMA timeout` / 55 `UBIFS error`,
+  p50 169 мА, API в wake-окне поднимается.
+- **media** (30 мин, `fast_resume=media`): **0 SFC / 0 UBIFS**, p50
+  83.2 мА, но API в HB-окне не поднимается (`resumes=0` в sampler;
+  UART подтверждает HB-циклы и 2 `-ao-stale-`).
+- **Вывод:** SFC DMA timeout вызывает exec/чтение rootfs (libc/OSD)
+  под уже стримящим ISP, а не сам keep-media/alwayson. Media-HB дешёвый
+  и без SFC, но не отдаёт API. Далее: hybrid media(HB)/exec(motion),
+  preload/pin libs перед exec или retry после reset в SFC-драйвере.

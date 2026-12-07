@@ -2302,6 +2302,15 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   stop; 7 `-ao-stale-` events (the guard aborted the suspend and the AP
   stayed alive); p50 169 mA; however 41 SFC DMA timeouts/55 UBIFS errors
   (KI-071) appeared, so the 2-hour soak is deferred.
+- **R8: media-vs-exec, триггер KI-071.** `fast_resume=media` 30 мин —
+  0 SFC/0 UBIFS, p50 83 мА, но API в HB-окне не поднимается; exec-режим
+  даёт 41/55 при p50 169. SFC timeout вызывает exec/чтение rootfs под
+  стримящим ISP. Далее: preload libs, retry после reset или hybrid.
+- **R8: media vs exec, the KI-071 trigger.** The 30-minute
+  `fast_resume=media` run gave 0 SFC/0 UBIFS at p50 83 mA, but the API
+  does not come up in the HB window; the exec mode gives 41/55 at p50
+  169.  The exec/rootfs reads under the streaming ISP trigger the SFC
+  timeout.  Next: preload the libs, retry after reset, or a hybrid.
 
 ## [0.4.0] — 2026-11-20
 
