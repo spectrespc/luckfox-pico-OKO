@@ -2327,6 +2327,16 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   UBIFS, 7 `-ao-stale-`, p50 172.8 mA, restore True — the PIO workaround
   is confirmed; the DMA root cause, the slower-NAND cost and the 7/139
   ACK misses remain open.
+- **R11/H2: 3A MCU совпал с AP.** Mailbox ENTER при живом AP, MCU
+  POLL_POST (`state=9`) vs AP devmem: AE_MEAN AP=MCU `0x66D9B66C`
+  (ratio 1.0), AWB 0/0, BAY3D `lodif/hidif` 0.887/0.974; скрипт
+  `bench/isp3a_3a_compare.py` переведён на mailbox/state=9. Kernel:
+  ring-ack + READY-skip; MCU: drain A2B, poll-first, маркеры PRE/POST.
+- **R11/H2: the MCU 3A matched the AP.**  Mailbox ENTER with the AP
+  awake, MCU POLL_POST (`state=9`) vs AP devmem: AE_MEAN AP=MCU
+  `0x66D9B66C` (ratio 1.0), AWB 0/0, BAY3D `lodif/hidif` 0.887/0.974;
+  `bench/isp3a_3a_compare.py` now uses mailbox/state=9.  Kernel:
+  ring-ack + READY-skip; MCU: A2B drain, poll-first, PRE/POST markers.
 
 ## [0.4.0] — 2026-11-20
 

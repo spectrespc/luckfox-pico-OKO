@@ -773,6 +773,7 @@ static void hpmcu_start_alwayson(void)
 static int rv1106_suspend_enter_alwayson(void)
 {
 	u32 cmd = 0;
+	void __iomem *isp3a_ring;
 	int waited_us;
 	bool got = false;
 	bool first_arm;
@@ -880,24 +881,32 @@ static int rv1106_suspend_enter_alwayson(void)
 	oko_aov_set_state(OKO_AOV_ARMED);
 
 	/*
-	 * Wait for the MCU to acknowledge ENTER.  On later arms the kernel
-	 * skips the boot READY wait; if the previous EXIT/handover left the
-	 * MCU outside the read-only loop, ENTER is never consumed, the MCU
-	 * sends no heartbeat and the AP would sleep forever (KI-088; the RTC
-	 * fallback is not reliable, KI-086).  Abort the suspend instead.
+	 * Wait for the MCU to log ENTER in the DDR ring (state 2).  A mailbox
+	 * ACK raises the MCU-mailbox IRQ and wakes the AP right after WFI, so
+	 * the MCU never reaches its poll loop (the ring showed only ready/
+	 * enter, KI-088).  Poll the raw DDR ring instead; no IRQ is raised.
 	 */
 	got = false;
-	for (waited_us = 0; waited_us < 1000000; waited_us += 100) {
-		if (is_hpmcu_mbox_int()) {
-			cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
-			writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
-			gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
-			if (cmd == RV1106_MBOX_CMD_MCU_ENTER_ACK) {
-				got = true;
-				break;
+	isp3a_ring = ioremap(0x01660000, 0x10000);
+	if (isp3a_ring) {
+		u32 ring_head = readl(isp3a_ring + 4);
+
+		for (waited_us = 0; waited_us < 1000000; waited_us += 100) {
+			u32 h = readl(isp3a_ring + 4);
+
+			if (h != ring_head) {
+				u32 idx = (h - 1 + 1024) % 1024;
+				u32 st = readl(isp3a_ring + 0x20 + idx * 52 + 8);
+
+				if (st == 2) {
+					got = true;
+					break;
+				}
+				ring_head = h;
 			}
+			rkpm_raw_udelay(100);
 		}
-		rkpm_raw_udelay(100);
+		iounmap(isp3a_ring);
 	}
 	if (!got) {
 		rkpm_printstr("-ao-stale-\n");
@@ -910,29 +919,41 @@ static int rv1106_suspend_enter_alwayson(void)
 		return -EAGAIN;
 	}
 
-	/* RTC is the fallback wake when the MCU sees no motion. */
-	gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
-	gic_irq_en(RV1106_RTC_ALARM_IRQ);
-	rkpm_printstr("-ao-wfi-\n");
-	cpu_do_idle();
-	gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
-	rkpm_printstr("-ao-wake-");
-	rkpm_printhex(readl(mbox_base + RV1106_MBOX_B2A_STATUS));
-	rkpm_printstr("-");
-	rkpm_printhex(readl(mbox_base + RV1106_MBOX_B2A_CMD_0));
-	rkpm_printstr("\n");
+	/*
+	 * RTC is the fallback wake when the MCU sees no motion.  A READY from
+	 * the MCU only means it is (re)parking for the next ENTER, not that
+	 * the AP should resume; treat it as a spurious wake and stay in WFI so
+	 * the MCU can run its poll loop (KI-084).
+	 */
+	for (;;) {
+		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
+		gic_irq_en(RV1106_RTC_ALARM_IRQ);
+		rkpm_printstr("-ao-wfi-\n");
+		cpu_do_idle();
+		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
+		rkpm_printstr("-ao-wake-");
+		rkpm_printhex(readl(mbox_base + RV1106_MBOX_B2A_STATUS));
+		rkpm_printstr("-");
+		rkpm_printhex(readl(mbox_base + RV1106_MBOX_B2A_CMD_0));
+		rkpm_printstr("\n");
 
-	if (is_hpmcu_mbox_int()) {
-		cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
-		writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
-		gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
-		if (cmd == RV1106_MBOX_CMD_AP_RESUME)
-			oko_aov_set_state(OKO_AOV_ALWAYSON_MOTION);
-		else
+		if (is_hpmcu_mbox_int()) {
+			cmd = readl(mbox_base + RV1106_MBOX_B2A_CMD_0);
+			writel(BIT(0), mbox_base + RV1106_MBOX_B2A_STATUS);
+			gic_irq_clear_pending(RV1106_HPMCU_MBOX_IRQ_AP);
+			if (cmd == RV1106_MBOX_CMD_MCU_READY) {
+				rkpm_printstr("-ao-ready-skip-\n");
+				continue;
+			}
+			if (cmd == RV1106_MBOX_CMD_AP_RESUME)
+				oko_aov_set_state(OKO_AOV_ALWAYSON_MOTION);
+			else
+				oko_aov_set_state(OKO_AOV_ALWAYSON_HEARTBEAT);
+		} else {
+			/* RTC watchdog or another wake source; let divinus check. */
 			oko_aov_set_state(OKO_AOV_ALWAYSON_HEARTBEAT);
-	} else {
-		/* RTC watchdog or another wake source; let divinus check. */
-		oko_aov_set_state(OKO_AOV_ALWAYSON_HEARTBEAT);
+		}
+		break;
 	}
 
 	/* The AP is resuming and takes the ISP back. */

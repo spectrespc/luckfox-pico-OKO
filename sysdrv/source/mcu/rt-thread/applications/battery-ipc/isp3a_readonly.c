@@ -200,6 +200,8 @@ struct isp3a_md_state {
 #define ISP3A_LOG_EXIT          5
 #define ISP3A_LOG_TIMEOUT       6
 #define ISP3A_LOG_HEARTBEAT     7
+#define ISP3A_LOG_POLL_PRE      8
+#define ISP3A_LOG_POLL_POST     9
 
 struct isp3a_log_entry {
     uint32_t seq;
@@ -409,10 +411,9 @@ static rt_err_t isp3a_readonly_loop(void)
 
         rt_kprintf("isp3a: enter\n");
         isp3a_log_write(ISP3A_LOG_ENTER, NULL, NULL, 0);
-        /* Tell the AP that ENTER was consumed before the first poll: the
-         * kernel waits for this ack and aborts the suspend instead of
-         * entering WFI on a stale handshake (KI-088). */
-        isp3a_send_cmd(CMD_MCU_ALWAYSON_ENTER_ACK);
+        /* The kernel waits for this ENTER entry in the DDR ring (state 2);
+         * a mailbox ACK would raise the MCU-mailbox IRQ and wake the AP
+         * immediately, killing the poll window (KI-088). */
         force_start = rt_tick_get();
         last_motion = force_start;
         /* divinus writes quiet_timeout_s through /dev/mem before "mem";
@@ -428,8 +429,35 @@ static rt_err_t isp3a_readonly_loop(void)
          */
         wakeup_param->mcu_run_count++;
 
+        /* First 3A snapshot before the poll sleep: the AP can wake from the
+         * alwayson WFI within tens of ms, so a 44 ms pre-poll sleep leaves
+         * the ring without any POLL (KI-084). */
+        isp3a_log_write(ISP3A_LOG_POLL_PRE, NULL, NULL, 0);
+        isp3a_read_stats(&stats);
+        isp3a_log_write(ISP3A_LOG_POLL_POST, &stats, &md, 0);
+        isp3a_publish_2a(&stats);
+        motion = isp3a_md_update(&md, &stats);
+        if (motion)
+            last_motion = rt_tick_get();
+        isp3a_log_write(ISP3A_LOG_POLL, &stats, &md, motion);
+
+        /*
+         * Drain any stale A2B command before entering the loop: a leftover
+         * EXIT from the previous cycle would otherwise be consumed on the
+         * first iteration and close the loop before any 3A snapshot.
+         */
+        while (isp3a_take_cmd(&cmd)) {
+            if (cmd == CMD_AP_ALWAYSON_EXIT)
+                rt_kprintf("isp3a: stale exit drained\n");
+        }
+
         for (;;) {
-            rt_thread_sleep(ISP3A_POLL_MS);
+            isp3a_read_stats(&stats);
+            isp3a_publish_2a(&stats);
+            motion = isp3a_md_update(&md, &stats);
+            if (motion)
+                last_motion = rt_tick_get();
+            isp3a_log_write(ISP3A_LOG_POLL, &stats, &md, motion);
 
             if (isp3a_take_cmd(&cmd)) {
                 if (cmd == CMD_AP_ALWAYSON_EXIT) {
@@ -437,17 +465,12 @@ static rt_err_t isp3a_readonly_loop(void)
                     rt_kprintf("isp3a: exit\n");
                     break;
                 }
-                if (cmd == CMD_AP_ALWAYSON_ENTER)
+                if (cmd == CMD_AP_ALWAYSON_ENTER) {
+                    rt_thread_sleep(ISP3A_POLL_MS);
                     continue;
+                }
                 rt_kprintf("isp3a: loop cmd %08x\n", cmd);
             }
-
-            isp3a_read_stats(&stats);
-            isp3a_publish_2a(&stats);
-            motion = isp3a_md_update(&md, &stats);
-            if (motion)
-                last_motion = rt_tick_get();
-            isp3a_log_write(ISP3A_LOG_POLL, &stats, &md, motion);
 
             if (++log_div >= 2) {
                 log_div = 0;
@@ -498,6 +521,8 @@ static rt_err_t isp3a_readonly_loop(void)
                 next_enter = isp3a_wait_exit();
                 break;
             }
+
+            rt_thread_sleep(ISP3A_POLL_MS);
         }
 
         /* The AP owns the ISP again; park until the next ENTER unless the

@@ -1574,3 +1574,19 @@ SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.
   (7/139) остаются открытыми.
 - Далее: продуктовый PIO-vs-DMA trade-off, H2 (сверка AP-3A) или hybrid
   media(HB)/exec(motion).
+
+## R11: 3A MCU↔AP сравнение (2026-12-09)
+
+- Метод: mailbox ENTER (`0xff5c0008=0x12345610`) при **живом AP** (без
+  suspend/WFI), MCU poll-first + snapshot в DDR-ring `state=9`
+  (`POLL_POST`); AP параллельно читает `RAWAE_LITE_RO_MEAN`,
+  `RAWAWB_SUM_RGAIN_NOR_0`, BAY3D.
+- Результат (`output/bench/isp3a/20261209-161913-3a`):
+  **AE_MEAN AP = MCU = `0x66D9B66C`** (ratio 1.0, бит-в-бит);
+  `AWB_SUM` 0/0; BAY3D `lodif` ratio 0.887, `hidif` 0.974 (разные
+  моменты сэмпла); `RIS` у MCU 7287 vs AP 0 — счётчик имеет другой
+  смысл, для 3A не используется.
+- **H2 подтверждён**: read-only MCU видит те же AE/AWB/BAY3D, что AP
+  rkaiq. Калибровка абсолютных величин не проверялась (только
+  согласованность).
+- Артефакт: `output/bench/isp3a/20261209-161913-3a`.

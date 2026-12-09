@@ -1371,7 +1371,11 @@
   kernel-sysfs `keep_media_suspend` выставляется вручную. R6: 60-мин
   соак — 54 HB-wake (p50 130 мА, 849 мВт·ч), затем HB замолчал на 33 мин
   (KI-088); H3 AP_RESUME→API 7.3–9.7 с, JPEG +0.05–0.08 с.
-  Статус: **исследование детекции (2026-12-06)**, в `main` не мержится.
+  R11 (2026-12-09): H2 подтверждён — mailbox ENTER при живом AP, MCU
+  POLL_POST (state=9) vs AP devmem: AE_MEAN совпал бит-в-бит
+  (`0x66D9B66C`), AWB 0/0, BAY3D 0.887/0.974; артефакт
+  `output/bench/isp3a/20261209-161913-3a`. Статус:
+  **исследование детекции (2026-12-09)**, в `main` не мержится.
 
 - **KI-085. `build.sh firmware`: первый mount rootfs виснет на UBIFS
   free-space fixup.**
@@ -1590,7 +1594,11 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   manually.  R6: the 60-minute soak gave 54 HB wakes (p50 130 mA,
   849 mWh) and then the HB went silent for 33 minutes (KI-088); H3
   AP_RESUME→API 7.3–9.7 s, JPEG +0.05–0.08 s.  Status: **detection
-  research (2026-12-06)**, never merged into `main`.
+  research (2026-12-06)**, never merged into `main`.  R11 (2026-12-09):
+  H2 confirmed — mailbox ENTER with the AP awake, MCU POLL_POST
+  (state=9) vs AP devmem: AE_MEAN matched bit-for-bit (`0x66D9B66C`),
+  AWB 0/0, BAY3D 0.887/0.974; artifact
+  `output/bench/isp3a/20261209-161913-3a`.
 
 - **KI-085. `build.sh firmware`: the first rootfs mount hangs in the UBIFS
   free-space fixup.**
