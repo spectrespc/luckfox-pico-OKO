@@ -6,6 +6,7 @@
 #include <sys/statvfs.h>
 
 #include "gating.h"
+#include "media.h"
 
 /* Guards the recording state: the encoder thread feeds fragments while the
  * server thread starts and stops sessions. */
@@ -445,6 +446,11 @@ bool record_start(void) {
 
     recordActive = true;
     pthread_mutex_unlock(&recordMtx);
+    /* Do not wait up to one GOP for the first decodable fragment: the encoder
+     * may have sent its last IDR before the segment was opened.  A fresh IDR
+     * also delivers VPS/SPS/PPS, which is what builds the fMP4 header. */
+    request_idr(channel_by_role(app_config.record_sub ?
+        HAL_CHNROLE_SUB : HAL_CHNROLE_MAIN));
     return true;
 }
 
@@ -635,6 +641,7 @@ bool record_start_event(unsigned int seconds, bool sub) {
     }
     recordActive = true;
     pthread_mutex_unlock(&recordMtx);
+    request_idr(channel_by_role(sub ? HAL_CHNROLE_SUB : HAL_CHNROLE_MAIN));
 
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);

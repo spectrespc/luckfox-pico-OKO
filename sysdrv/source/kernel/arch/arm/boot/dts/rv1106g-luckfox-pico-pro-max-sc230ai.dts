@@ -56,20 +56,28 @@
 
 /**********SDMMC**********/
 &sdmmc {
-	max-freqency = <50000000>;
+	max-frequency = <50000000>;
+	no-sdio;
 	no-mmc;
 	bus-width = <4>;
 	cap-mmc-highspeed;
 	cap-sd-highspeed;
 	disable-wp;
 
-	/* microSD slot: removable, card-detect on sdmmc0_det.  The former
-	 * non-removable/cap-sdio-irq/supports-sdio flags were inherited from the
-	 * SDIO-WiFi board and hid card insertion from the kernel. */
+	/* microSD slot: removable, native card-detect on sdmmc0_det.
+	 * The former non-removable/cap-sdio-irq/supports-sdio flags were
+	 * inherited from the SDIO-WiFi board and hid card insertion from the
+	 * kernel.  Keep only 3.3 V signalling. */
 	no-1-8-v;
 
-	pinctrl-names = "default";
+	/* Vendor init order: drive CLK/CMD/DATA low while the card is powered
+	 * down, then wait for the card supply to settle before PWREN.  Without
+	 * the idle state dw_mci_set_ios() skips the 200 ms power-off delay,
+	 * which makes card re-init after resume intermittently time out. */
+	pinctrl-names = "normal", "idle";
 	pinctrl-0 = <&sdmmc0_clk &sdmmc0_cmd &sdmmc0_det &sdmmc0_bus4>;
+	pinctrl-1 = <&sdmmc0_idle_pins &sdmmc0_det>;
+	power-off-delay-ms = <200>;
 	status = "okay";
 };
 

@@ -1,6 +1,13 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "mp4.h"
 
-pthread_mutex_t mp4_mtx = PTHREAD_MUTEX_INITIALIZER;
+/* Recursive: record.c and server.c already hold mp4_mtx while calling the
+ * mp4_get_*()/mp4_set_state() helpers, which take it again.  A plain mutex
+ * self-deadlocks the VENC thread on the first recording fragment (0-byte
+ * segment, HTTP server stuck). */
+pthread_mutex_t mp4_mtx = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 
 /* chk_err returns straight from the function; these paths hold mp4_mtx. */
 #define MP4_CHK_ERR()                                                          \

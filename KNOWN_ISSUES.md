@@ -1,6 +1,6 @@
 # Известные ошибки и ограничения OKO
 
-Обновлено: `2026-11-24`. В файле — открытые проблемы, подтверждённые
+Обновлено: `2026-12-12`. В файле — открытые проблемы, подтверждённые
 ограничения и архив закрытых записей (§Архив). Проверенные функции и доказательства — в `VERIFIED_FUNCTIONS.md`,
 состав и статус функционала — в `FEATURES_VERIFIED.md` / `FEATURES_UNVERIFIED.md`,
 процедуры стенда — в `TESTBENCH.md`.
@@ -1278,6 +1278,21 @@
   (дампы удалены, symbols нет); порча при обрыве питания остаётся возможной —
   карту вынимать только после `action=unmount`. Артефакт:
   `output/bench/sd-repair-20261124/` (до/после, fsck, тест записи и handler).
+  2026-12-10, повтор при A/B research-записи: FAT снова стала read-only
+  (`fat_get_cluster`, `Invalid FSINFO`), `fsck.vfat`/`mkfs.vfat` зависали на
+  MMC timeout; power-cycle снял клин, форматирование прошло только после
+  временного отключения `/lib/udev/rules.d/60-oko-sdcard.rules` — udev успевал
+  смонтировать раздел во время записи. После форматирования 14.8 ГиБ,
+  RW_OK и сегменты 3.8–5.4 МБ проверены; причина порчи (питание/контроллер)
+  не локализована.
+  2026-12-12, найден и исправлен порядок инициализации SDMMC: плата
+  переопределяла `&sdmmc` с `pinctrl-names="default"` и опечаткой
+  `max-freqency`, поэтому драйвер не выбирал idle state и не делал паузу
+  питания 200 мс перед повторным включением карты. Исправлено в трёх Pro Max
+  DTS (`normal,idle`, `sdmmc0_idle_pins`, `power-off-delay-ms=200`,
+  `max-frequency=50M`, `no-sdio`). Проверено: 20 циклов
+  record+suspend/resume без `mmc1 Timeout`/`pre recovery`, raw 512 МБ
+  write+read, cold-boot automount. Часовой soak и вторая карта — ещё нужны.
   Статус: **карта восстановлена, handler исправлен** (2026-11-24); падения —
   отдельная задача.
 
@@ -1304,6 +1319,7 @@
 - KI-080. I2C3 умирала после AOV-пробуждения: meta-образ объявлял `ircut_b` на GPIO1_D3 (= I2C3_M1 SCL), и MCU battery-ipc (`fast_ae.c`) на каждом решении AE/день-ночь переводил пад в GPIO-output-low. `ircut_b` перенесён на GPIO1_D1, `meta.img` пересобран; V1 14/14 пробуждений с живой шиной и STM8. — закрыто (2026-11-24) в части шины; остаток — KI-072 (overshoot 68–79 с и gate AOV по ISP-handover).
 - KI-082. `/api/record` игнорировал `stop=1` при `enable=false` и в `continuous`: команды `start`/`stop` собираются в цикле и применяются после всех ключей, `stop=1` и `enable=false` останавливают сессию безусловно (порядок ключей не важен), `record_stop()` отменяет таймер IVS-клипа. — закрыто (2026-11-24); доказательство — прогон стенда 2026-11-24, артефакты `output/bench/ki082/`.
 - KI-083. Живой `enable`/структурная смена main-канала через частичный `disable/enable` на TB-rootfs оставлял OSD-регионы и поток невалидными (`runtimeSetBitmap`/`runtimeGetCanvasInfo` → `0xfffffffe`, `/live/0` без кадров). Закрыто (2026-12-03): `/api/mp4` для `enable`, `h265`, `profile` и `resolution_mode=restart` больше не делает частичный destroy/recreate, а следует вендорскому `rk_video_restart()` — graceful SIGHUP; заодно `[mp4]` поля парсятся и при `enable=false` (иначе повторное включение теряло width/height), а `app_config_save()` сериализован мьютексом. Проверено на `192.168.52.33`: `enable=false → true`, `h265=false → true`, `/live/0` HEVC 1920×1080 и OSD без `0xfffffffe`.
+- KI-089. research-divinus открывал 0-байтный сегмент и вешал HTTP после `record start`: `fmt/mp4.c` брал `mp4_mtx` в `mp4_set_*`/`mp4_get_*`, хотя `record.c`/`server.c` уже держали его и вызывали те же функции повторно (self-deadlock). `mp4_mtx` сделан рекурсивным, `record_start()`/`record_start_event()` просят IDR для быстрого VPS/SPS/PPS. Проверено: 3 813 060 Б за 8 с, API 200, финализация; AOV baseline 4 119 922 Б, API start→первый байт 0.23 с. — закрыто (2026-12-10); артефакты `output/bench/isp3a/20261210-*` и `research/rv1106-aov/README.md` R12.
 - **KI-084. keep-media ISP3A: код собран, стендовая проверка не выполнена.**
   Ветка `research/aov-isp3a-keepmedia` добавляет DT/sysfs-флаг
   `oko,keep-media-suspend`/`keep_media_suspend`, `oko,aov-alwayson-nomcu`/
@@ -2966,6 +2982,22 @@ DDR re-init.
   card only after `action=unmount`. Artifact:
   `output/bench/sd-repair-20261124/` (before/after, fsck, write and handler
   tests).
+  2026-12-10 recurrence during the research-recording A/B: the FAT went
+  read-only again (`fat_get_cluster`, `Invalid FSINFO`), and
+  `fsck.vfat`/`mkfs.vfat` hung on an MMC timeout; a power cycle cleared the
+  wedge, and formatting succeeded only after temporarily disabling
+  `/lib/udev/rules.d/60-oko-sdcard.rules` — udev remounted the partition while
+  it was being written. After formatting, 14.8 GiB, RW_OK and 3.8–5.4 MB
+  segments were verified; the corruption cause (power/controller) is not
+  isolated.
+  2026-12-12, the SDMMC init order was fixed: the board overrode `&sdmmc`
+  with `pinctrl-names="default"` and a `max-freqency` typo, so the driver
+  could not select the idle state and skipped the 200 ms card power-off delay
+  before re-enabling it. Fixed in three Pro Max DTS files
+  (`normal,idle`, `sdmmc0_idle_pins`, `power-off-delay-ms=200`,
+  `max-frequency=50M`, `no-sdio`). Verified: 20 record+suspend/resume cycles
+  with no `mmc1 Timeout`/`pre recovery`, raw 512 MB write+read, cold-boot
+  automount. A one-hour soak and a second card are still pending.
   Status: **card recovered, handler fixed** (2026-11-24); the crashes are a
   separate task.
 
@@ -2992,3 +3024,4 @@ and numbers are never reused.
 - KI-080. I2C3 died after an AOV wake: the meta image declared `ircut_b` on GPIO1_D3 (= I2C3_M1 SCL) and the battery-ipc MCU (`fast_ae.c`) turned the pad into a GPIO output low on every AE/day-night decision. `ircut_b` moved to GPIO1_D1 and `meta.img` was rebuilt; V1 kept the bus and the STM8 alive on 14/14 wakes. — closed (2026-11-24) for the bus loss; residual: KI-072 (68–79 s overshoot and the AOV ISP-handover gate).
 - KI-082. `/api/record` ignored `stop=1` when `enable=false` and in `continuous` mode: `start`/`stop` are collected during the parse and applied after every config key, `stop=1` and `enable=false` stop the session unconditionally (the key order does not matter), and `record_stop()` cancels the IVS clip timer. — closed (2026-11-24); evidence: the 2026-11-24 bench run, artifacts in `output/bench/ki082/`.
 - KI-083. A live `enable`/structural change of the main channel through a partial `disable/enable` left the OSD regions and the stream invalid on TB rootfs (`runtimeSetBitmap`/`runtimeGetCanvasInfo` → `0xfffffffe`, `/live/0` without frames). Closed (2026-12-03): `/api/mp4` no longer does a partial destroy/recreate for `enable`, `h265`, `profile` and `resolution_mode=restart`; it follows the vendor `rk_video_restart()` with a graceful SIGHUP. In addition, `[mp4]` fields are parsed even while `enable=false` (a re-enable used to lose width/height) and `app_config_save()` is serialized by a mutex. Verified on `192.168.52.33`: `enable=false → true`, `h265=false → true`, `/live/0` HEVC 1920×1080 and OSD with no `0xfffffffe`.
+- KI-089. research-divinus opened a 0-byte segment and hung HTTP after `record start`: `fmt/mp4.c` took `mp4_mtx` in `mp4_set_*`/`mp4_get_*` while `record.c`/`server.c` already held it and called the same helpers again (self-deadlock). `mp4_mtx` is recursive now, and `record_start()`/`record_start_event()` request an IDR for fast VPS/SPS/PPS. Verified: 3,813,060 B in 8 s, API 200, finalization; AOV baseline 4,119,922 B, API start-to-first-byte 0.23 s. — closed (2026-12-10); artifacts `output/bench/isp3a/20261210-*` and `research/rv1106-aov/README.md` R12.

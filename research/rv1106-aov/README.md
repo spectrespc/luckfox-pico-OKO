@@ -1590,3 +1590,103 @@ SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.
   rkaiq. Калибровка абсолютных величин не проверялась (только
   согласованность).
 - Артефакт: `output/bench/isp3a/20261209-161913-3a`.
+
+## R12: research-запись и wake→SD (2026-12-10)
+
+- **Регресс research-divinus: 0-байтная запись + зависший HTTP.** Причина —
+  `fmt/mp4.c` добавил `pthread_mutex_lock(&mp4_mtx)` в `mp4_set_*`/
+  `mp4_get_*`, тогда как `record.c` (`record_emit_fragment_locked`) и
+  `server.c` уже держат этот мьютекс и вызывают те же функции повторно.
+  Обычный мьютекс давал self-deadlock на первом фрагменте: файл открыт,
+  `recordSize=0`, `/api/record` и `/api/status` зависают. Фикс — рекурсивный
+  `mp4_mtx` (`PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP`); защита от live-resize
+  сохранена.
+- **A/B записи на свежей FAT:** AOV-divinus — 4 119 922 Б за 8 с;
+  research-divinus после фикса — 3 813 060 Б за 8 с, сегмент финализируется,
+  API остаётся живым.
+- **IDR на старте записи:** `record_start()`/`record_start_event()` просят
+  IDR у выбранного канала, чтобы не ждать GOP 50 (до 1.67 с) до появления
+  VPS/SPS/PPS. При уже работающем media API start→первый байт — **0.23 с**.
+- **Wake→SD, force PMU wake** (`bench/isp3a_sd_wake.py`, idle 12 с,
+  `wake_interval_s=2`, `fast_resume=exec`, `sd_off=false`):
+  - `aov_mode=proxy`, `aov_keep_isp=true`: 2.92 / 2.45 / 2.37 / 2.31 / 2.28 с,
+    median **2.37 с**;
+  - `aov_mode=off`: 1.24 с (один прогон).
+  Первый ненулевой файл после resume; пред-сонный сегмент исключается
+  списком имён. Доминирует не GOP/IDR, а exec+media init; запись стартует
+  практически сразу после `sdk_start` (0.23 с).
+- **SD:** в ходе A/B FAT снова стала read-only (`fat_get_cluster`,
+  `Invalid FSINFO`), `fsck.vfat`/`mkfs.vfat` зависали на MM C timeout;
+  power-cycle снял клин, форматирование прошло после временного отключения
+  `60-oko-sdcard.rules` (udev успевал смонтировать раздел во время записи).
+  После форматирования 14.8 ГиБ, RW_OK и запись 3.8–5.4 МБ проверены.
+- **Реальный MCU-motion (2026-12-10):** камера уснула, MCU разбудил AP по
+  движению, после resume появились сегменты 7.4 МБ и 3.3 МБ. Точный
+  `wake→SD` не снят: watcher не поймал короткий suspend (0.3–0.4 с), а
+  SD-контроллер один раз заклинил (`DTO timeout`, `pre recovery failed`) и
+  потребовал power-cycle + повторного форматирования. Это остаток KI-081,
+  не логика divinus.
+- **Ограничение:** продуктовый `motion→SD` с точной меткой MCU wake ещё не
+  измерен; force baseline 2.37 с остаётся нижней/репрезентативной оценкой
+  AP-пути.
+- Артефакты: `output/bench/isp3a/20261210-121910-sdwake`,
+  `...-122024-sdwake`, `...-122058-sdwake`, `...-122134-sdwake`;
+  real-motion попытки — `...-190047-sdwake`, `...-190811-sdwake`.
+
+## R13: порядок инициализации SDMMC и таймауты карты (2026-12-12)
+
+- **Симптом:** после record+suspend/resume карта `SC16G` периодически уходила в
+  `mmc1: Timeout sending command`, `DTO timeout when already completed`,
+  `mmc1: tried to HW reset card, got error -110`, `pre recovery failed`;
+  FAT становилась read-only/теряла записи. Raw-запись вне resume работала,
+  то есть это не была только файловая система.
+- **Причина в DTS платы:** `rv1106g-luckfox-pico-pro-max*.dts` переопределял
+  `&sdmmc` с `pinctrl-names = "default"` (без idle state) и с опечаткой
+  `max-freqency`. В `dw_mci_set_ios()` (локальный 5.10) пауза
+  `power-off-delay-ms` выполняется только внутри успешного
+  `pinctrl_select_state(idle_state)`. Без idle state карта включалась без
+  200-мс паузы питания, и повторная инициализация после resume иногда
+  попадала в таймаут контроллера. Это расходится с вендорским
+  `rv1106-ipc.dtsi` и `rv1106g-38x38-ipc-v10-spi-nand.dts`, где есть
+  `normal,idle`, idle-пины и `max-frequency=50M`.
+- **Фикс:** в `rv1106g-luckfox-pico-pro-max.dts`,
+  `...-sc230ai.dts` и `...-sc230ai-fastboot.dts`:
+  `max-freqency` → `max-frequency = <50000000>`, добавлены `no-sdio`,
+  `pinctrl-names = "normal", "idle"`,
+  `pinctrl-1 = <&sdmmc0_idle_pins &sdmmc0_det>` и
+  `power-off-delay-ms = <200>`. Драйвер не менялся.
+- **Проверка:** `./build.sh kernel`, прошит только `boot`; DTB содержит
+  `max-frequency=0x02faf080`, `power-off-delay-ms=0xc8`,
+  `pinctrl-names="normal\0idle"`. 20 циклов
+  `bench/isp3a_sd_wake.py --aov proxy --keep-isp --idle 12 --wake 2`:
+  `mmc1 Timeout`/`DTO timeout`/`pre recovery`/`FAT-fs`/`I/O error` — 0;
+  raw 512 МБ write+read — `dd_rc=0`, md5 совпал; cold boot — automount
+  `/mnt/sdcard` работает. `wake→SD` остаётся ~2.2–3.1 с.
+- **Остаток:** это 20 циклов, не часовой soak; карта `SC16G` ранее уже имела
+  повреждения FAT, поэтому при повторе нужна проверка другой карты и
+  длительного цикла. `sd_off=true` остаётся вендорским fallback.
+
+## R14: xHCI/USB wake, async bind и замер сервисов (2026-12-12)
+
+- **Аборт suspend 0.37 с:** в dmesg `xhci-hcd ... xHC error in resume,
+  USBSTS 0x401, Reinit`, `Resume cause unknown`. Причина — USB-хост не
+  отвязан перед `mem`; PMU/MCU здесь ни при чём. `usb_on_motion=true` в
+  `[sleep]` отвязывает `xhci-hcd.0.auto`, после чего proxy-сон держится.
+- **Задержка сервисов ~20 с:** на resume `usb_host_set(1)` синхронно ждал
+  xHCI и `oko-wifi apply` (и `usb_wait_for`). Переведено на
+  `usb_bind_async()`; API/JPEG/RTSP больше не ждут USB.
+- **Замер proxy + PMU 45 с** (`bench/isp3a_motion_budget.py --aov proxy
+  --usb-on-motion --idle 20 --wake 45 --hz 10`):
+  - сон p50 **34.0–34.8 мА** (170 мВт);
+  - awake p50 **204–213 мА**;
+  - запись p50 **201–228 мА**;
+  - после resume: API **0.29–0.39 с**, JPEG **0.61–0.74 с**,
+    RTSP **0.85–0.99 с**, первый SD **2.40–2.42 с**.
+  Артефакты: `output/bench/isp3a/20261212-124734-motion`,
+  `...-124956-motion`.
+- **Real MCU motion пока не подтверждён в этом цикле:** proxy ring не
+  содержит `state=4`/`motion=1`; alwayson с USB unbind выходит через ~7 с
+  (ring `state=5`) и даёт JPEG/RTSP ~21 с. Нужен отдельный фикс MCU
+  proxy/alwayson meta; цифры выше — AP-путь по PMU, не detection.
+- **Вывод:** xHCI/USB — обязательный элемент wake-пути; без `usb_on_motion`
+  любой «сон» на этой плате абортится, а синхронный bind добавляет ~20 с.

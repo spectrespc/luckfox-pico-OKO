@@ -25,6 +25,28 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 ## [Не выпущено]
 
 ### Добавлено
+- **`bench/isp3a_motion_budget.py`: real-motion/power/service budget.**
+  Ставит продуктовый сон, включает INA3221 CH3, ждёт MCU wake, снимает
+  API/JPEG/RTSP/первый SD и power-фазы; `--aov proxy|alwayson`,
+  `--usb-on-motion`, JSON/CSV в `output/bench/isp3a/<stamp>-motion/`.
+- **`bench/isp3a_motion_budget.py`: real-motion/power/service budget.**
+  Runs the product sleep path, logs INA3221 CH3, waits for MCU wake and
+  measures API/JPEG/RTSP/first SD plus per-phase power; `--aov proxy|alwayson`,
+  `--usb-on-motion`, JSON/CSV under `output/bench/isp3a/<stamp>-motion/`.
+- **`bench/isp3a_sd_wake.py`: замер wake→SD.** Инструмент останавливает
+  divinus, атомарно пишет `record.enable/continuous` и блок `[sleep]` в
+  `/userdata/divinus.yaml` (без гонки со старым процессом), запускает watcher
+  по `/proc/uptime` и меряет от выхода из suspend до первого ненулевого
+  сегмента в `/mnt/sdcard/recordings`; `--aov off|proxy|alwayson`,
+  `--keep-isp`, `--idle`, `--wake`, JSON и `watcher.txt` в
+  `output/bench/isp3a/<stamp>-sdwake/`.
+- **`bench/isp3a_sd_wake.py`: wake-to-SD measurement.** The tool stops
+  divinus, writes `record.enable/continuous` and the whole `[sleep]` block to
+  `/userdata/divinus.yaml` atomically (no stale-process overwrite), starts a
+  `/proc/uptime` watcher and measures suspend-exit to the first non-empty
+  segment under `/mnt/sdcard/recordings`; `--aov off|proxy|alwayson`,
+  `--keep-isp`, `--idle`, `--wake`, JSON and `watcher.txt` in
+  `output/bench/isp3a/<stamp>-sdwake/`.
 - **`research/aov-isp3a-keepmedia`: keep-media гейт в ядре и read-only MCU (R1/R2).**
   Ветка `research/aov-isp3a-keepmedia` (в `main` не мержится): DT-свойство
   `oko,keep-media-suspend` на `rockchip,pm-config` и sysfs
@@ -1596,6 +1618,58 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Исправлено
 
+- **USB на wake больше не задерживает сервисы.** `usb_host_set(1)` на
+  resume синхронно ждал xHCI и `oko-wifi apply`; на стенде это давало ~20 с
+  до API/JPEG. Переведено на существующий `usb_bind_async()`; при
+  `usb_on_motion` измерено: API **0.29 с**, JPEG **0.61 с**, RTSP **0.85 с**,
+  первый SD **2.42 с** после resume. Без отвязки USB `xhci-hcd` давал
+  `xHC error in resume`/`Resume cause unknown` и AP выходил из suspend через
+  0.37 с.
+- **USB bind no longer delays wake services.** `usb_host_set(1)` on resume
+  waited synchronously for xHCI and `oko-wifi apply`, adding ~20 s before
+  API/JPEG on the bench. It now uses the existing `usb_bind_async()`; with
+  `usb_on_motion`, measured API **0.29 s**, JPEG **0.61 s**, RTSP **0.85 s**,
+  first SD **2.42 s** after resume. Without the USB unbind, `xhci-hcd` logged
+  `xHC error in resume`/`Resume cause unknown` and the AP left suspend after
+  0.37 s.
+- **SDMMC: исправлен порядок инициализации карты на Luckfox Pico Pro Max.**
+  Плата переопределяла `&sdmmc` с `pinctrl-names="default"` и опечаткой
+  `max-freqency`; драйвер не выбирал idle state и пропускал 200-мс паузу
+  питания перед повторным включением карты. После resume карта периодически
+  давала `mmc1: Timeout sending command`, `DTO timeout`, `pre recovery
+  failed`. Приведено к вендорскому виду: `max-frequency=50M`, `no-sdio`,
+  `pinctrl-names="normal","idle"`, `sdmmc0_idle_pins`,
+  `power-off-delay-ms=200` в трёх Pro Max DTS. Проверено: 20 циклов
+  record+suspend/resume без ошибок MMC, raw 512 МБ write+read, cold-boot
+  automount.
+- **SDMMC: fixed card init order on Luckfox Pico Pro Max.** The board
+  overrode `&sdmmc` with `pinctrl-names="default"` and a `max-freqency` typo;
+  the driver could not select the idle state and skipped the 200 ms card
+  power-off delay before re-enabling it, so resume sometimes produced
+  `mmc1: Timeout sending command`, `DTO timeout`, `pre recovery failed`.
+  Aligned with the vendor layout: `max-frequency=50M`, `no-sdio`,
+  `pinctrl-names="normal","idle"`, `sdmmc0_idle_pins`,
+  `power-off-delay-ms=200` in three Pro Max DTS files. Verified: 20
+  record+suspend/resume cycles with no MMC errors, raw 512 MB write+read,
+  cold-boot automount.
+- **research-divinus: 0-байтная запись и зависший API после record start.**
+  `fmt/mp4.c` брал `mp4_mtx` в `mp4_set_*`/`mp4_get_*`, хотя `record.c` и
+  `server.c` уже держали его и вызывали эти функции повторно; обычный
+  мьютекс давал self-deadlock на первом фрагменте (файл 0 Б, `/api/record` и
+  `/api/status` не отвечают). `mp4_mtx` сделан рекурсивным; плюс
+  `record_start()`/`record_start_event()` просят IDR, чтобы не ждать GOP
+  до появления VPS/SPS/PPS. Проверено: research-сегмент 3 813 060 Б за 8 с,
+  API 200, финализация; AOV baseline — 4 119 922 Б за 8 с; API start→первый
+  байт 0.23 с.
+- **research-divinus: zero-byte recording and a hung API after record
+  start.** `fmt/mp4.c` took `mp4_mtx` in `mp4_set_*`/`mp4_get_*` while
+  `record.c` and `server.c` already held it and called those helpers again;
+  the plain mutex self-deadlocked on the first fragment (0-byte file,
+  `/api/record` and `/api/status` unresponsive). `mp4_mtx` is now recursive;
+  `record_start()`/`record_start_event()` also request an IDR so the muxer
+  does not wait for the next GOP to receive VPS/SPS/PPS. Verified: research
+  segment 3,813,060 B in 8 s, API 200, finalization; AOV baseline —
+  4,119,922 B in 8 s; API start-to-first-byte 0.23 s.
 - **alwayson: mailbox CMD+DAT, READY-таймаут и RTC через divinus.**
   ENTER/EXIT теперь пишут `A2B_CMD_0` и `A2B_DAT_0`: по TRM §27.5 статус
   поднимается только после CMD+DAT, а CMD-only оставлял `A2B_STATUS=0`, и

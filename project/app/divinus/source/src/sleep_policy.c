@@ -1359,7 +1359,7 @@ int sleep_policy_suspend(void)
         sd_off_restore();
         if (app_config.sleep_usb_on_motion)
         {
-            (void)usb_host_set(1);
+            usb_bind_async();
         }
         ec_set_state("awake");
         pthread_mutex_lock(&lock);
@@ -1459,7 +1459,9 @@ int sleep_policy_suspend(void)
         if (sleep_usb_bind_on_wake(app_config.sleep_usb_on_motion,
                                    aov_state))
         {
-            (void)usb_host_set(1);
+            /* Bind the HCD asynchronously: the Ethernet API/media path must
+             * not wait for xHCI + oko-wifi apply (measured ~20 s on wake). */
+            usb_bind_async();
         }
 
         HAL_INFO("sleep", "resumed (EC wake src %d, last event %d, aov %s)\n",
