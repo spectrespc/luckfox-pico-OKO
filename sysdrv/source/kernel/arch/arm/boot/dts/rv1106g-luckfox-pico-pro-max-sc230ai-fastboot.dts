@@ -57,16 +57,18 @@
 
 /**********SDMMC**********/
 &sdmmc {
-	max-freqency = <50000000>;
+	max-frequency = <50000000>;
+	no-sdio;
 	no-mmc;
 	bus-width = <4>;
 	cap-mmc-highspeed;
 	cap-sd-highspeed;
 	disable-wp;
 	no-1-8-v;
-
-	pinctrl-names = "default";
+	pinctrl-names = "normal", "idle";
 	pinctrl-0 = <&sdmmc0_clk &sdmmc0_cmd &sdmmc0_det &sdmmc0_bus4>;
+	pinctrl-1 = <&sdmmc0_idle_pins &sdmmc0_det>;
+	power-off-delay-ms = <200>;
 	status = "okay";
 };
 

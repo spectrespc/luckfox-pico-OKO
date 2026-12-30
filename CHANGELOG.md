@@ -1420,6 +1420,28 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Исправлено
 
+- **divinus: восстановлена запись и ускорен wake-path.** `mp4_mtx` сделан
+  рекурсивным (record/server уже держат его), `record_start*()` просят IDR;
+  USB-хост на resume привязывается через `usb_bind_async()`, а не
+  синхронным `usb_host_set(1)`. Устраняет 0-байтную запись/зависание API,
+  `xhci-hcd: xHC error in resume` (0.37 с аборт) и ~20 с задержку сервисов.
+  Проверено: запись 3.8 МБ/8 с, API 0.29 с, JPEG 0.61 с, первый SD 2.42 с
+  после resume.
+- **divinus: restore recording and speed up the wake path.** `mp4_mtx` is
+  recursive (record/server already hold it), `record_start*()` requests an
+  IDR, and the USB host on resume uses `usb_bind_async()` instead of the
+  synchronous `usb_host_set(1)`. Fixes zero-byte recording/API hang,
+  `xhci-hcd: xHC error in resume` (0.37 s abort) and the ~20 s service
+  delay. Verified: 3.8 MB/8 s recording, API 0.29 s, JPEG 0.61 s, first SD
+  2.42 s after resume.
+- **SDMMC: порядок инициализации карты Pro Max.** `max-freqency` →
+  `max-frequency`, `no-sdio`, idle pinctrl и `power-off-delay-ms=200` в трёх
+  Pro Max DTS. Устраняет `mmc1: Timeout`/`pre recovery failed` после
+  resume; проверено 20 циклов и raw 512 МБ.
+- **SDMMC: Pro Max card init order.** `max-freqency` → `max-frequency`,
+  `no-sdio`, idle pinctrl and `power-off-delay-ms=200` in the three Pro Max
+  DTS files. Fixes `mmc1: Timeout`/`pre recovery failed` after resume;
+  verified with 20 cycles and a raw 512 MB test.
 - **`[sleep] fast_resume`: сигналы во время suspend и флаги heartbeat.** В
   не-`exec` режимах SIGTERM/SIGINT/SIGHUP, пришедший, пока AP был в `mem`,
   больше не теряется: `handle_exit()` выставляет `exitRequested`, и
