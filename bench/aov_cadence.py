@@ -13,7 +13,7 @@ Examples:
     bench/run.sh aov_cadence.py --file output/bench/aov-test/quiet_keepisp1.x.log
 
 The monitor must be enabled on the bridge first (POST /config with
-{"telnet0_mon_enable":1} + bridge reboot); it defaults to 192.168.52.17:2324.
+{"telnet0_mon_enable":1} + bridge reboot); it defaults to 192.168.99.189:2324.
 The monitor drops bytes on a busy console and says so inline; the summary
 counts them (dropped_bytes/gap_notices) and sets complete=false, so a run that
 lost data is not mistaken for a full measurement.
@@ -127,7 +127,7 @@ def capture(host, port, seconds, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--host", default="192.168.52.17")
+    parser.add_argument("--host", default="192.168.99.189")
     parser.add_argument("--port", type=int, default=2324)
     parser.add_argument("--seconds", type=float, default=90.0)
     parser.add_argument("--label", default="quiet")

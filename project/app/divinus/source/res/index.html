@@ -805,7 +805,7 @@
 				<div class="field"><label data-i18n="http_post_enable">Periodic snapshots</label>
 					<div class="ctl"><select id="http_post_enable" data-group="http_post" data-k="enable"><option value="false">OFF</option><option value="true">ON</option></select></div></div>
 				<div class="field"><label data-i18n="host">Receiver host</label>
-					<div class="ctl"><input type="text" id="http_post_host" data-group="http_post" data-k="host" placeholder="192.168.52.200:8090"></div></div>
+					<div class="ctl"><input type="text" id="http_post_host" data-group="http_post" data-k="host" placeholder="192.168.99.200:8090"></div></div>
 				<div class="field"><label data-i18n="url">Path</label>
 					<div class="ctl"><input type="text" id="http_post_url" data-group="http_post" data-k="url" placeholder="/ingest/frame"></div></div>
 				<div class="field"><label data-i18n="username">Username</label>
@@ -819,7 +819,7 @@
 				<div class="field"><label data-i18n="quality">Quality (%)</label>
 					<div class="ctl"><input type="number" id="http_post_qfactor" data-group="http_post" data-k="qfactor" min="1" max="99"></div></div>
 				<div class="field"><label data-i18n="receiver_url">Receiver web link</label>
-					<div class="ctl"><input type="text" id="http_post_receiver_url" data-group="http_post" data-k="receiver_url" placeholder="http://192.168.52.200:8090/"></div></div>
+					<div class="ctl"><input type="text" id="http_post_receiver_url" data-group="http_post" data-k="receiver_url" placeholder="http://192.168.99.200:8090/"></div></div>
 				<div class="actions">
 					<button type="button" class="btn primary" data-apply="http_post" data-ep="http_post" disabled data-i18n="apply">Apply</button>
 				</div>
@@ -850,7 +850,7 @@ Receiver (services/events):
 				<div class="field"><label data-i18n="enabled">Enabled</label>
 					<div class="ctl"><select id="mqtt_enable" data-group="mqtt" data-k="enable"><option value="false">OFF</option><option value="true">ON</option></select></div></div>
 				<div class="field"><label data-i18n="mqtt_host">Broker host</label>
-					<div class="ctl"><input type="text" id="mqtt_host" data-group="mqtt" data-k="host" placeholder="192.168.52.200:1883"></div></div>
+					<div class="ctl"><input type="text" id="mqtt_host" data-group="mqtt" data-k="host" placeholder="192.168.99.200:1883"></div></div>
 				<div class="field"><label data-i18n="username">Username</label>
 					<div class="ctl"><input type="text" id="mqtt_login" data-group="mqtt" data-k="login" autocomplete="off"></div></div>
 				<div class="field"><label data-i18n="password">Password</label>
@@ -1031,13 +1031,13 @@ Recorder (services/mqtt, port 8092):
 					<div class="ctl"><select id="network_mode" data-group="network" data-k="mode" onchange="updateNetworkFields()">
 						<option value="dhcp">DHCP</option><option value="static" data-i18n="static">Static</option></select></div></div>
 				<div class="field"><label data-i18n="ip_address">IP address</label>
-					<div class="ctl"><input type="text" id="network_ipaddr" data-group="network" data-k="ipaddr" placeholder="192.168.52.100"></div></div>
+					<div class="ctl"><input type="text" id="network_ipaddr" data-group="network" data-k="ipaddr" placeholder="192.168.99.100"></div></div>
 				<div class="field"><label data-i18n="netmask">Netmask</label>
 					<div class="ctl"><input type="text" id="network_netmask" data-group="network" data-k="netmask" placeholder="255.255.255.0"></div></div>
 				<div class="field"><label data-i18n="gateway">Gateway</label>
-					<div class="ctl"><input type="text" id="network_gateway" data-group="network" data-k="gateway" placeholder="192.168.52.1"></div></div>
+					<div class="ctl"><input type="text" id="network_gateway" data-group="network" data-k="gateway" placeholder="192.168.99.254"></div></div>
 				<div class="field"><label data-i18n="dns">DNS</label>
-					<div class="ctl"><input type="text" id="network_dns" data-group="network" data-k="dns" placeholder="192.168.52.1"></div></div>
+					<div class="ctl"><input type="text" id="network_dns" data-group="network" data-k="dns" placeholder="192.168.99.254"></div></div>
 				<div class="field"><label data-i18n="uplink_priority">Priority (metric)</label>
 					<div class="ctl"><input type="text" id="network_metric" data-group="network" data-k="metric" placeholder="100"></div></div>
 				<div class="actions">
@@ -1083,13 +1083,13 @@ Recorder (services/mqtt, port 8092):
 					<div class="ctl"><select id="wifi_dhcp" data-group="wifi" data-k="dhcp" onchange="updateWifiFields()">
 						<option value="on">DHCP</option><option value="off" data-i18n="static">Static</option></select></div></div>
 				<div class="field"><label data-i18n="ip_address">IP address</label>
-					<div class="ctl"><input type="text" id="wifi_ipaddr" data-group="wifi" data-k="ipaddr" placeholder="192.168.52.100"></div></div>
+					<div class="ctl"><input type="text" id="wifi_ipaddr" data-group="wifi" data-k="ipaddr" placeholder="192.168.99.100"></div></div>
 				<div class="field"><label data-i18n="netmask">Netmask</label>
 					<div class="ctl"><input type="text" id="wifi_netmask" data-group="wifi" data-k="netmask" placeholder="255.255.255.0"></div></div>
 				<div class="field"><label data-i18n="gateway">Gateway</label>
-					<div class="ctl"><input type="text" id="wifi_gateway" data-group="wifi" data-k="gateway" placeholder="192.168.52.1"></div></div>
+					<div class="ctl"><input type="text" id="wifi_gateway" data-group="wifi" data-k="gateway" placeholder="192.168.99.254"></div></div>
 				<div class="field"><label data-i18n="dns">DNS</label>
-					<div class="ctl"><input type="text" id="wifi_dns" data-group="wifi" data-k="dns" placeholder="192.168.52.1"></div></div>
+					<div class="ctl"><input type="text" id="wifi_dns" data-group="wifi" data-k="dns" placeholder="192.168.99.254"></div></div>
 				<div class="field"><label data-i18n="uplink_priority">Priority (metric)</label>
 					<div class="ctl"><input type="text" id="wifi_metric" data-group="wifi" data-k="metric" placeholder="600"></div></div>
 				<h3 style="margin-top:1em"><span data-i18n="wifi_hotspot">Hotspot</span></h3>

@@ -12,10 +12,10 @@ recorder, then kills divinus with SIGKILL to observe the broker LWT
     bench/run.sh mqtt_check.py --neg        # profile is down
     bench/run.sh mqtt_check.py --keep-config
 
-Environment: OKO_DUT_HOST (default 192.168.52.33), OKO_DUT_PASSWORD
+Environment: OKO_DUT_HOST (default 192.168.99.188), OKO_DUT_PASSWORD
 (default `luckfox`), OKO_MQTT_USER/PASS (default `oko`/`oko`),
 OKO_MQTT_REC_USER/PASS (`oko-rec`), OKO_MQTT_ADDR (the address the camera
-uses, default `192.168.52.200:1883`), OKO_MQTT_URL (recorder,
+uses, default `192.168.99.200:1883`), OKO_MQTT_URL (recorder,
 default `http://127.0.0.1:8092`).  Artifacts: output/bench/mqtt/report.json.
 """
 import argparse
@@ -34,7 +34,7 @@ from pathlib import Path
 import paramiko
 
 ROOT = Path(__file__).resolve().parent.parent
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 ROOT_PASSWORD = os.environ.get("OKO_ROOT_PASSWORD", "luckfox")
@@ -42,7 +42,7 @@ MQTT_USER = os.environ.get("OKO_MQTT_USER", "oko")
 MQTT_PASS = os.environ.get("OKO_MQTT_PASS", "oko")
 REC_USER = os.environ.get("OKO_MQTT_REC_USER", "oko-rec")
 REC_PASS = os.environ.get("OKO_MQTT_REC_PASS", "oko-rec")
-MQTT_ADDR = os.environ.get("OKO_MQTT_ADDR", "192.168.52.200:1883")
+MQTT_ADDR = os.environ.get("OKO_MQTT_ADDR", "192.168.99.200:1883")
 RECORDER = os.environ.get("OKO_MQTT_URL", "http://127.0.0.1:8092")
 COMPOSE = ROOT / "services" / "mqtt" / "docker-compose.yml"
 BROKER = "oko-mqtt-broker"

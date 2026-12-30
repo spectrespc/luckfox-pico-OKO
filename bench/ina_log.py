@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Poll the ESP32 bridge INA3221 and record the DUT 5 V input power.
 
-The bridge at http://192.168.52.17 (ESP32-OKO-KVM, firmware 1.11.1 on the
+The bridge at http://192.168.99.189 (ESP32-OKO-KVM, firmware 1.11.1 on the
 bench) measures three 5 V branches with its own INA3221.  The power-off test
 of 2026-11-22 showed that **CH3 is the DUT input** (it drops to ~0.08 mA when
 `POST /ext/power {"on":false}` is asserted); CH2 powers the bridge itself and
@@ -50,7 +50,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "output" / "bench" / "power"
 
-BRIDGE = os.environ.get("OKO_BRIDGE", "192.168.52.17")
+BRIDGE = os.environ.get("OKO_BRIDGE", "192.168.99.189")
 USER = os.environ.get("OKO_BRIDGE_USER", "admin")
 PASSWORD = os.environ.get("OKO_BRIDGE_PASSWORD", "admin")
 

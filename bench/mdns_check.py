@@ -8,7 +8,7 @@ nss-mdns on the host, so it is the source of truth for the feature gate.
 
     bench/run.sh mdns_check.py                       # name from GET /api/mdns
     bench/run.sh mdns_check.py oko-e80e              # explicit name (no .local)
-    bench/run.sh mdns_check.py --ip 192.168.52.33    # explicit expected address
+    bench/run.sh mdns_check.py --ip 192.168.99.188    # explicit expected address
     bench/run.sh mdns_check.py --absent              # after POST ?enable=0
 
 Exit codes: 0 - the expected answer arrived (or none was expected),
@@ -31,7 +31,7 @@ QTYPE_A = 1
 QCLASS_IN = 1
 FLAG_RESPONSE = 0x8000
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 

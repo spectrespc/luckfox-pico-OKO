@@ -38,7 +38,7 @@ import paramiko
 OUTPUT = os.environ.get("OKO_BENCH_OUT",
                         os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                      os.pardir, "output", "bench"))
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_DUT_USER", "root")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "luckfox")
 HTTP_USER = os.environ.get("OKO_RTSP_USER", "admin")

@@ -545,7 +545,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--mode", choices=("rc", "res", "all"), default="rc")
     parser.add_argument("--dut-host", default=os.environ.get("OKO_DUT_HOST",
-        "192.168.52.33"))
+        "192.168.99.188"))
     parser.add_argument("--user", default=os.environ.get("OKO_RTSP_USER", "admin"))
     parser.add_argument("--password", default=os.environ.get("OKO_DUT_PASSWORD",
         "oko-change-me"))

@@ -18,7 +18,7 @@ import paramiko
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("commands", nargs="+", help="commands to execute on the DUT")
-    parser.add_argument("--host", default=os.environ.get("OKO_DUT_HOST", "192.168.52.150"))
+    parser.add_argument("--host", default=os.environ.get("OKO_DUT_HOST", "192.168.99.150"))
     parser.add_argument("--user", default=os.environ.get("OKO_DUT_USER", "root"))
     parser.add_argument("--password", default=os.environ.get("OKO_DUT_PASSWORD", "luckfox"))
     parser.add_argument("--timeout", type=float, default=30.0, help="per-command timeout, seconds")

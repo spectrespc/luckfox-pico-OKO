@@ -491,6 +491,21 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **Стенд переведён в подсеть `192.168.99.0/24`.** DUT — `192.168.99.188`,
+  UART/ESP32-мост — `192.168.99.189`, хост TFTP/NFS/MediaMTX/MQTT —
+  `192.168.99.200`, шлюз — `192.168.99.254`, NFS-DUT — `192.168.99.150`.
+  Обновлены `TESTBENCH.md`, `AGENTS.md`, `.kilo/command/bench.md`,
+  `bench/README.md` и дефолты bench-скриптов, `services/`, `tools/native`,
+  `README_RU.md`, `FEATURES.md`, `INIT_ORDER.md`, примеры divinus и UI;
+  исторические записи `CHANGELOG`/`research`/планов не переписывались.
+- **The bench moved to `192.168.99.0/24`.** DUT — `192.168.99.188`,
+  UART/ESP32 bridge — `192.168.99.189`, TFTP/NFS/MediaMTX/MQTT host —
+  `192.168.99.200`, gateway — `192.168.99.254`, NFS DUT —
+  `192.168.99.150`. Updated `TESTBENCH.md`, `AGENTS.md`,
+  `.kilo/command/bench.md`, `bench/README.md` and bench script defaults,
+  `services/`, `tools/native`, `README_RU.md`, `FEATURES.md`,
+  `INIT_ORDER.md`, divinus and UI examples; historical
+  `CHANGELOG`/`research`/plan records were not rewritten.
 - **VENC: живое разрешение (`[venc] resolution_mode: live`) + IDR/OSD.**
   Новый opt-in (по умолчанию `restart`): `width`/`height` в `/api/mp4` и
   `/api/substream` применяются к работающей паре VPSS→VENC по вендорскому

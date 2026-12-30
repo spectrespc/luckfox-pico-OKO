@@ -56,13 +56,13 @@ import power                                                  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 OUT_ROOT = ROOT / "output" / "bench" / "power"
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 SSH_PASSWORD = os.environ.get("OKO_DUT_SSH_PASSWORD", "luckfox")
 BRIDGE = os.environ.get("OKO_BRIDGE", ina_log.BRIDGE)
 SERVICE = os.environ.get("OKO_EVENTS_URL", "http://127.0.0.1:8090")
-RECEIVER = os.environ.get("OKO_EVENTS_ADDR", "192.168.52.200:8090")
+RECEIVER = os.environ.get("OKO_EVENTS_ADDR", "192.168.99.200:8090")
 COMPOSE = ROOT / "services" / "events" / "docker-compose.yml"
 
 SLEEP_KEYS = ["enable", "pmu_timer_wake", "aov_mcu", "aov_mode",

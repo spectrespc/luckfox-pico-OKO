@@ -161,8 +161,8 @@ AP возвращается по таймауту; `aov_mcu=0` (PMU-only) цик
 переключается только `fw_setenv`:
 
 - NAND (по умолчанию): `ubi.mtd=6 root=ubi0:rootfs rootfstype=ubifs rk_dma_heap_cma=66M`;
-- NFS: `root=/dev/nfs rw nfsroot=192.168.52.200:/srv/nfs/rootfs,vers=3,proto=tcp,nolock
-  ip=192.168.52.150:192.168.52.200:192.168.52.254:255.255.255.0:luckfox:eth0:off
+- NFS: `root=/dev/nfs rw nfsroot=192.168.99.200:/srv/nfs/rootfs,vers=3,proto=tcp,nolock
+  ip=192.168.99.150:192.168.99.200:192.168.99.254:255.255.255.0:luckfox:eth0:off
   rk_dma_heap_cma=66M`.
 
 В NFS-режиме `S20linkmount` монтирует `oem`/`userdata` из

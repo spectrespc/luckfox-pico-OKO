@@ -186,7 +186,7 @@ def reboot_over_ssh(args):
     """
     import paramiko
 
-    host = args.dut_host or os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+    host = args.dut_host or os.environ.get("OKO_DUT_HOST", "192.168.99.188")
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     try:
@@ -260,7 +260,7 @@ def backup_idblock(args):
     """
     import paramiko
 
-    host = args.dut_host or os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+    host = args.dut_host or os.environ.get("OKO_DUT_HOST", "192.168.99.188")
     dest_dir = Path(args.backup_dir).expanduser()
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -306,7 +306,7 @@ def main():
                         help="also rewrite the userdata partition (wipes it)")
     parser.add_argument("--backup-dir", default=str(Path(args_out_default()) / "backup"),
                         help="host directory for the pre-flash idblock backup")
-    parser.add_argument("--dut-host", default=os.environ.get("OKO_DUT_HOST", "192.168.52.33"),
+    parser.add_argument("--dut-host", default=os.environ.get("OKO_DUT_HOST", "192.168.99.188"),
                         help="DUT SSH address for the idblock backup")
     parser.add_argument("--dut-user", default=os.environ.get("OKO_DUT_USER", "root"))
     parser.add_argument("--dut-password", default=os.environ.get("OKO_DUT_PASSWORD", "luckfox"))
@@ -365,7 +365,7 @@ def main():
             import power
 
             log("cold power cycle; catching U-Boot on the way up")
-            power.run("cycle", bridge=os.environ.get("OKO_BRIDGE", "192.168.52.17"),
+            power.run("cycle", bridge=os.environ.get("OKO_BRIDGE", "192.168.99.189"),
                       off_seconds=args.off_seconds,
                       cookie_file=args.bridge_cookie)
             if not netboot.wait_prompt(session, args.prompt_timeout):

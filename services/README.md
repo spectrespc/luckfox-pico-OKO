@@ -43,7 +43,7 @@ docker exec oko-services rpcinfo -p localhost
 docker exec oko-services showmount -e localhost
 ss -lun 'sport = :69'
 ss -tln 'sport = :2049'
-curl tftp://192.168.52.200/boot.img -o /tmp/boot.img
+curl tftp://192.168.99.200/boot.img -o /tmp/boot.img
 cmp /tmp/boot.img output/image/boot.img
 ```
 
@@ -94,7 +94,7 @@ docker compose -f services/stream/docker-compose.yml down
 - Образ закреплён: `bluenviron/mediamtx:1.21.3-ffmpeg`. Вариант `-ffmpeg` нужен,
   потому что на хосте нет `ffprobe`/`ffmpeg`, а контейнер используется и как
   инструмент анализа (`docker exec oko-mediamtx ffprobe ...`).
-- Сеть `host`: камера шлёт RTP на `192.168.52.200:5600`, читатели идут на
+- Сеть `host`: камера шлёт RTP на `192.168.99.200:5600`, читатели идут на
   `8554` (RTSP), `8888` (HLS), `8889` (WebRTC). Control API — только
   `127.0.0.1:9997`.
 - Путь `cam` описан в `services/stream/mediamtx.yml`: `source: udp+rtp://:5600`
@@ -152,7 +152,7 @@ docker compose -f services/events/docker-compose.yml down
 ```yaml
 http_post:
   enable: true
-  host: 192.168.52.200:8090
+  host: 192.168.99.200:8090
   url: /ingest/frame
 event_clip:
   enable: true
@@ -234,7 +234,7 @@ docker compose -f services/mqtt/docker-compose.yml down
 
 Рекордер отдаёт `/health`, `/api/messages?topic=&limit=`, `/api/events?limit=`,
 `/api/telemetry`, `/api/status` и минимальную HTML-страницу на `/`.
-Камера настраивается в `[mqtt]` (`host: 192.168.52.200:1883`, `enable: true`)
+Камера настраивается в `[mqtt]` (`host: 192.168.99.200:1883`, `enable: true`)
 или живьём через WebUI → Events → «MQTT (события, телеметрия)»
 (`GET/POST /api/mqtt`). Сквозная проверка — `bench/run.sh mqtt_check.py`
 (`--neg` при выключенном профиле; bench-событие `POST /api/mqtt?test=1`
@@ -257,7 +257,7 @@ CLI-путь дают модели с одинаковыми параметра�
 docker compose -f services/converter/docker-compose.yml up -d --build
 docker compose -f services/converter/docker-compose.yml logs -f
 curl -fsS http://127.0.0.1:8091/healthz
-# браузер: http://192.168.52.200:8091/
+# браузер: http://192.168.99.200:8091/
 ```
 
 - **Один слот конверсии.** Каждая задача — дочерний процесс
@@ -344,8 +344,8 @@ sudo systemctl stop tftpd-hpa nfs-server nfs-mountd rpcbind.socket rpcbind
 
 # 3. поднять контейнер и проверить TFTP/NFS + матрицу стенда
 tools/native/setup_netboot.sh
-bench/run.sh nfs_env.py on --host 192.168.52.33
-bench/run.sh nfs_env.py off --host 192.168.52.150
+bench/run.sh nfs_env.py on --host 192.168.99.188
+bench/run.sh nfs_env.py off --host 192.168.99.150
 
 # 4. только после зелёной матрицы — удалить хостовый стек
 sudo apt-get purge --autoremove tftpd-hpa nfs-kernel-server nfs-common

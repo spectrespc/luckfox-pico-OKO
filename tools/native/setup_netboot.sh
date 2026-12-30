@@ -35,4 +35,4 @@ ss -lun 'sport = :69' || true
 ss -tln 'sport = :2049' || true
 
 echo "== TFTP root: $ROOT/output/image -> /srv/tftp"
-echo "== NFS export: $ROOT/output/srv/nfs/rootfs -> /srv/nfs/rootfs (192.168.52.0/24)"
+echo "== NFS export: $ROOT/output/srv/nfs/rootfs -> /srv/nfs/rootfs (192.168.99.0/24)"

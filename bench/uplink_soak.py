@@ -20,7 +20,7 @@ wlan0, host networking); iptables must be installed there.  The temporary AP
 is a test aid and is not part of the image.
 
     bench/run.sh uplink_soak.py
-    bench/run.sh uplink_soak.py --dut 192.168.44.50 --eth 192.168.52.33 \
+    bench/run.sh uplink_soak.py --dut 192.168.44.50 --eth 192.168.99.188 \
         --no-eth-toggle
 
 Environment: OKO_DUT_PASSWORD, OKO_UPLINK_DUT, OKO_UPLINK_ETH,
@@ -95,7 +95,7 @@ def main():
                                                         "192.168.44.50"),
                         help="DUT address reachable over Wi-Fi (control)")
     parser.add_argument("--eth", default=os.environ.get("OKO_UPLINK_ETH",
-                                                        "192.168.52.33"),
+                                                        "192.168.99.188"),
                         help="DUT address on the lab LAN")
     parser.add_argument("--ap-if", default=os.environ.get("OKO_UPLINK_AP_IF",
                                                           "wlan0"))

@@ -137,7 +137,7 @@ Gets live system status information.
   "sensor": "sc230ai",
   "temp": "45.0°C",
   "uptime": "7 days, 14:08:57",
-  "ip": "192.168.52.97",
+  "ip": "192.168.99.188",
   "sd_free_mb": 15175,
   "sd_total_mb": 15177,
   "features": {
@@ -681,7 +681,7 @@ HTTP 400 without touching the configuration (KI-052: put the unicast address
 first). Enabling with no destination returns `"note":"dest not set"`.
 
 ```json
-{"enable":true,"udp_srcport":5600,"dest0":"udp://192.168.52.200:5600",
+{"enable":true,"udp_srcport":5600,"dest0":"udp://192.168.99.200:5600",
  "dest1":"","dest2":"","dest3":"","running":true,"note":"stream started"}
 ```
 
@@ -871,7 +871,7 @@ keeps the stored value and `GET` returns a boolean `password` flag.
 | POST | `receiver_url` | Web receiver link for the UI; empty builds `http://<host>:8090/` |
 
 ```json
-{"enable":true,"host":"192.168.52.200:8090","url":"/ingest/frame",
+{"enable":true,"host":"192.168.99.200:8090","url":"/ingest/frame",
  "login":"","width":640,"height":360,"interval":60,"qfactor":90,
  "receiver_url":"","password":false,"note":"snapshot sender started"}
 ```
@@ -902,7 +902,7 @@ Status fields: `connected`, `sent`, `failed`, `queued`, `dropped`,
 `status_topic`.
 
 ```json
-{"enable":true,"host":"192.168.52.200:1883","login":"oko",
+{"enable":true,"host":"192.168.99.200:1883","login":"oko",
  "topic_prefix":"oko","client_id":"","keepalive_s":60,
  "telemetry_interval_s":30,"publish_events":true,"publish_telemetry":true,
  "password":true,"connected":true,"sent":12,"failed":0,"queued":0,
@@ -1174,7 +1174,7 @@ failures keep the previous model and return the `rknn_init failed (…)` reason
 from the runtime.
 
 Each event frame is a separate `PUT` to `http_post.url` (`http_post.host` may
-include a port, e.g. `192.168.52.200:8080`) with
+include a port, e.g. `192.168.99.200:8080`) with
 `Content-Type: image/jpeg` and the headers `X-Event-Id`, `X-Frame-Index`,
 `X-Frame-Total`, `X-Frame-Ts` (monotonic milliseconds at capture),
 `X-Event-Cause` (`yolo`) and `X-Model`.
@@ -1224,19 +1224,19 @@ The WebUI calls it from **Network → Ethernet**. `mode` is `dhcp` or `static`;
   "gateway": "",
   "dns": "",
   "mac": "02:47:8d:05:67:56",
-  "current_ip": "192.168.52.97",
+  "current_ip": "192.168.99.188",
   "current_mac": "02:47:8d:05:67:56",
   "dhcp_running": true,
   "metric": "100",
-  "active_default": {"dev": "eth0", "gw": "192.168.52.254", "metric": 100},
+  "active_default": {"dev": "eth0", "gw": "192.168.99.254", "metric": 100},
   "wlan_active": true,
   "demoted": "",
   "netboot": false,
   "multihome": true,
   "arp_tuning": true,
   "policy_tables": true,
-  "eth_addr": "192.168.52.97/24",
-  "wlan_addr": "192.168.52.28/24"
+  "eth_addr": "192.168.99.188/24",
+  "wlan_addr": "192.168.99.28/24"
 }
 ```
 
@@ -1281,7 +1281,7 @@ within 11 s after an address appears (the 10 s reconciliation tick plus boot).
   "enable": true,
   "running": true,
   "name": "oko-e80e",
-  "addresses": ["192.168.52.33"]
+  "addresses": ["192.168.99.188"]
 }
 ```
 
@@ -1334,7 +1334,7 @@ SoftAP: SSID `OKO-XXXX` (last four MAC digits) on `192.168.43.1/24` with
   "ap_addr": "192.168.43.1",
   "wlan0_present": true,
   "wpa_state": "COMPLETED",
-  "current_ip": "192.168.52.28",
+  "current_ip": "192.168.99.28",
   "driver": "rtl8821cu",
   "usb_id": "0xbda:0xc811",
   "ap_active": false,

@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "output" / "bench" / "events"
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 # The web UI uses the admin account, SSH uses the root account; they are
 # different credentials on the bench.

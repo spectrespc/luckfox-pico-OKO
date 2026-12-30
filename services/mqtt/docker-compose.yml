@@ -3,8 +3,8 @@ name: oko-mqtt
 # MQTT chain for the bench: a password-protected mosquitto broker on 1883 and
 # a recorder that subscribes to oko/# and keeps the JSON traffic under
 # output/srv/mqtt/.  Both use the host network like the other profiles:
-# the camera publishes to 192.168.52.200:1883 and the operator opens
-# http://192.168.52.200:8092/.
+# the camera publishes to 192.168.99.200:1883 and the operator opens
+# http://192.168.99.200:8092/.
 #
 # Defaults are the public bench credentials from TESTBENCH.md; override them
 # with OKO_MQTT_* env vars for anything beyond the lab.

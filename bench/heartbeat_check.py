@@ -32,12 +32,12 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 SERVICE = os.environ.get("OKO_EVENTS_URL", "http://127.0.0.1:8090")
 # The DUT must reach the receiver by its LAN address, not the host loopback.
-RECEIVER = os.environ.get("OKO_EVENTS_ADDR", "192.168.52.200:8090")
+RECEIVER = os.environ.get("OKO_EVENTS_ADDR", "192.168.99.200:8090")
 COMPOSE = ROOT / "services" / "events" / "docker-compose.yml"
 EVENTS = Path(os.environ.get("OKO_EVENTS_DIR", ROOT / "output" / "srv" / "events"))
 OUT = ROOT / "output" / "bench" / "heartbeat"

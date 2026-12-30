@@ -38,7 +38,7 @@ of the detector:
 annotated once; the camera and the objects must not move between day and
 night.  Artifacts go to `output/bench/yolo_night/` (gitignored).
 
-Environment: OKO_DUT_HOST (default 192.168.52.33), OKO_DUT_PASSWORD
+Environment: OKO_DUT_HOST (default 192.168.99.188), OKO_DUT_PASSWORD
 (default `luckfox`), OKO_RTSP_USER / OKO_RTSP_PASS (HTTP Basic auth, vendor
 defaults from TESTBENCH.md).
 
@@ -61,7 +61,7 @@ import urllib.request
 
 import paramiko
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 SSH_USER = os.environ.get("OKO_DUT_USER", "root")
 SSH_PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "luckfox")
 HTTP_USER = os.environ.get("OKO_RTSP_USER", "admin")

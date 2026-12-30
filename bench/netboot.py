@@ -8,7 +8,7 @@ Modes:
     cmd      send a single command to an already reachable U-Boot prompt
 
 The console defaults to the ESP32 telnet-UART bridge,
-telnet://192.168.52.17:23 (override with --port or OKO_SERIAL_PORT); a local
+telnet://192.168.99.189:23 (override with --port or OKO_SERIAL_PORT); a local
 adapter also works, pass /dev/ttyACM0.  The U-Boot network parameters match TESTBENCH.md §5 and
 can be overridden with OKO_DUT_HOST / OKO_TFTP_HOST / OKO_GATEWAY / OKO_NFSROOT.
 
@@ -39,9 +39,9 @@ def has_uboot_prompt(data):
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = ROOT / "output" / "bench"
 
-DUT_IP = os.environ.get("OKO_DUT_HOST", "192.168.52.150")
-SERVER_IP = os.environ.get("OKO_TFTP_HOST", "192.168.52.200")
-GATEWAY = os.environ.get("OKO_GATEWAY", "192.168.52.254")
+DUT_IP = os.environ.get("OKO_DUT_HOST", "192.168.99.150")
+SERVER_IP = os.environ.get("OKO_TFTP_HOST", "192.168.99.200")
+GATEWAY = os.environ.get("OKO_GATEWAY", "192.168.99.254")
 NETMASK = "255.255.255.0"
 NFSROOT = os.environ.get("OKO_NFSROOT", f"{SERVER_IP}:/srv/nfs/rootfs")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "luckfox")

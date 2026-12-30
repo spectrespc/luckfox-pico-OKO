@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Power-cycle or reset the DUT through the ESP32 telnet-UART bridge.
 
-The bridge (default http://192.168.52.17) switches the DUT 5 V rail and can
+The bridge (default http://192.168.99.189) switches the DUT 5 V rail and can
 pulse the reset line.  A cold power cycle is the only way to clear a zombie
 HPMCU left by a failed suspend, so bench runs use `cycle` instead of
 `reboot` when the MCU state matters.
@@ -31,7 +31,7 @@ import sys
 import time
 import urllib.request
 
-BRIDGE = os.environ.get("OKO_BRIDGE", "192.168.52.17")
+BRIDGE = os.environ.get("OKO_BRIDGE", "192.168.99.189")
 USER = os.environ.get("OKO_BRIDGE_USER", "admin")
 PASSWORD = os.environ.get("OKO_BRIDGE_PASSWORD", "admin")
 

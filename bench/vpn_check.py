@@ -5,7 +5,7 @@ The script exercises the whole path: kernel module, the awg/wg binaries, the
 import API, the helper, routes, the tunnel, the guard and the negative cases.
 It needs an SSH account on the DUT and the WebUI credentials.
 
-    bench/run.sh vpn_check.py --peer-host 192.168.52.1 \
+    bench/run.sh vpn_check.py --peer-host 192.168.99.200 \
         --profile output/bench/vpn/awg0.conf
 
 Artifacts (report, SSH log, the imported profile) go to output/bench/vpn.
@@ -234,7 +234,7 @@ def ovpn_negative_configs():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dut", default=os.environ.get("OKO_DUT_HOST",
-                        "192.168.52.150"), help="DUT address")
+                        "192.168.99.150"), help="DUT address")
     parser.add_argument("--peer-host", default=os.environ.get("OKO_VPN_PEER"),
                         help="VPN peer address on the host (informational)")
     parser.add_argument("--profile", help="local wg-quick .conf to import")

@@ -19,7 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 TIMEOUT = 20
@@ -495,7 +495,7 @@ def feature_checks(failures, checks):
     for query, label in (
             ("dest0=ftp%3A%2F%2Fhost", "scheme"),
             ("dest0=udp%3A%2F%2F239.255.255.0%3A5600"
-             "&dest1=udp%3A%2F%2F192.168.52.200%3A5600", "multicast first")):
+             "&dest1=udp%3A%2F%2F192.168.99.200%3A5600", "multicast first")):
         checks += 1
         status, _headers, body = request("/api/stream?" + query, "POST", b"")
         try:

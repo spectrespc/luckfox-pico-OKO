@@ -97,7 +97,7 @@ curl -fsS http://127.0.0.1:8090/health
 bench/run.sh event_check.py          # сквозной тест события
 ```
 
-На камере включаются `[http_post]` (`host: 192.168.52.200:8090`,
+На камере включаются `[http_post]` (`host: 192.168.99.200:8090`,
 `url: /ingest/frame`) и `[event_clip]`; подробности — `services/README.md`.
 
 MQTT (только JSON: события и телеметрия) — профиль `services/mqtt/`
@@ -380,7 +380,7 @@ lsmod                            # загруженные модули ядра
 sh /oem/usr/ko/insmod_ko.sh      # ручная перезагрузка модулей (порядок важен)
 ```
 
-- Консоль UART: **telnet `192.168.52.17:23`** — ESP32 telnet-UART bridge,
+- Консоль UART: **telnet `192.168.99.189:23`** — ESP32 telnet-UART bridge,
   **115200 8N1**; `bench/run.sh serial_exec.py …` и `netboot.py` подключаются к
   нему по умолчанию и сами снимают IAC-согласование. Резерв — локальный
   USB-UART `/dev/ttyACM0` (`--port /dev/ttyACM0` или `OKO_SERIAL_PORT`).

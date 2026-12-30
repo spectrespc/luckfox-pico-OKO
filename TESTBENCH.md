@@ -27,7 +27,7 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 | Двигатель | `STM8S003F3P6` на I2C (адрес `0x60`, `/dev/i2c-3`, 100 кГц) — привод фокуса/зума |
 | EC | STM32C011F6P6 (`st-info`: 32 КиБ Flash, 2 КиБ страница), адрес `0x42`, proto v3, приложение 20 КиБ |
 | Питание | `<источник, напряжение, ток>` |
-| Подключение к ПК | USB host: хаб `1a40:0101` на порту DUT (gadget/adb недоступны, KI-057); UART через ESP32-C6-мост `192.168.52.17` — прошивка [ESP32-OKO-KVM](https://github.com/spectrespc/ESP32-OKO-KVM) (на стенде `1.10.0`): telnet `:23` (консоль) и REST API HTTP `:80` (§8); Maskrom — `<кнопка / перемычка>` при прямом USB |
+| Подключение к ПК | USB host: хаб `1a40:0101` на порту DUT (gadget/adb недоступны, KI-057); UART через ESP32-C6-мост `192.168.99.189` — прошивка [ESP32-OKO-KVM](https://github.com/spectrespc/ESP32-OKO-KVM) (на стенде `1.10.0`): telnet `:23` (консоль) и REST API HTTP `:80` (§8); Maskrom — `<кнопка / перемычка>` при прямом USB |
 | Серийный номер / метка | `<S/N>` |
 
 ## 3. Хост
@@ -47,13 +47,13 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 
 | Интерфейс | Значение | Примечание |
 |---|---|---|
-| UART | **telnet `192.168.52.17:23`** (ESP32-C6-мост, прошивка ESP32-OKO-KVM) | основной путь: `telnet 192.168.52.17` или `bench/run.sh serial_exec.py …`; `bench/uart.py` сам отвечает на IAC-согласование и вырезает его из потока. Мост обслуживает **одного управляющего клиента**: перед запуском скриптов закройте другие telnet-сессии, иначе connect завершится `timed out`. Параллельный съём лога — read-only мониторы UART (`:2324`/`:24`, по умолчанию выключены, §8). Помимо telnet мост отдаёт REST API по HTTP `:80` (конфиг, SD-логи, питание/сброс DUT, логи ESP) — команды и гигиена сессий в §8 |
+| UART | **telnet `192.168.99.189:23`** (ESP32-C6-мост, прошивка ESP32-OKO-KVM) | основной путь: `telnet 192.168.99.189` или `bench/run.sh serial_exec.py …`; `bench/uart.py` сам отвечает на IAC-согласование и вырезает его из потока. Мост обслуживает **одного управляющего клиента**: перед запуском скриптов закройте другие telnet-сессии, иначе connect завершится `timed out`. Параллельный съём лога — read-only мониторы UART (`:2324`/`:24`, по умолчанию выключены, §8). Помимо telnet мост отдаёт REST API по HTTP `:80` (конфиг, SD-логи, питание/сброс DUT, логи ESP) — команды и гигиена сессий в §8 |
 | UART, резерв | последний `/dev/ttyACM*` | локальный USB-UART, если мост недоступен: `--port /dev/ttyACM0` или `OKO_SERIAL_PORT=/dev/ttyACM0` |
 | Скорость UART | `115200 8N1` | мост настроен на ту же скорость; задана в скриптах `bench/` |
-| Ethernet | лабораторная сеть `192.168.52.0/24` | через порт устройства |
+| Ethernet | лабораторная сеть `192.168.99.0/24` | через порт устройства |
 | USB | DUT — host: хаб `1a40:0101` (4 порта), питание платы отдельное 5 В | хаб подключён (2026-11-11), за ним — `0bda:c811` (Realtek 802.11ac NIC, RTL8821CU); с 2026-11-12 драйвер `8821cu.ko` входит в образ. Порт закреплён в host-режиме (`dr_mode = "host"`), устройство за хабом видно сразу после загрузки; Maskrom-прошивка по этому порту возможна только при прямом кабеле к хосту (хаб скрывает загрузчик), по умолчанию прошивка — TFTP (§7-TFTP). VBUS SoC не управляет |
 | I2C3-M1 | `/dev/i2c-3`, 100 кГц, `GPIO1_D2`/`GPIO1_D3` | SHT21 `0x40`, INA3221 `0x41` (`A0` = VS; die ID `0x3220`), STM32 ACPI-EC `0x42`; нужны внешние pull-up 2.2–4.7 кОм к 3.3 В (в DTS `pcfg_pull_none_smt`). Каналы INA3221: **CH1 — DRV8833 + двигатели focus/zoom, CH2 — STM32 ACPI-EC, CH3 — RV1106 + STM8** (замер 2026-11-22: CH1 ≈ 11 мА / 51 мВт, CH2 ≈ 2 мА / 9 мВт, CH3 ≈ 380 мА / 1.8 Вт при шине ≈ 4.6 В; ток считается по шунту `--shunt-mohm`, по умолчанию 100 мОм) |
-| INA3221 на ESP32-мосту | I2C моста, адрес `0x41`, шунт 100 мОм | второй измеритель на мосту `192.168.52.17` (прошивка `1.11.1`): **CH3 — вход 5 В всего DUT**, CH2 — вспомогательная ветвь, зависит от питания DUT (≈170 мА при включённом DUT и ≈11 мА при выключенном), CH1 — вспомогательная ветвь (≈20 мА при включённом DUT); `GET /sensor` отдаёт `ina3221.chN.{bus_mv,shunt_uv,cur_01ma,pwr_01mw}` в 0.01 мА / 0.01 мВт (LSB 0.4 мА по шунту 100 мОм). CH3 выключается в `0.8 мА` при `POST /ext/power {"on":false}`. Собственный SD-лог `ina3221_chN.csv` пишет раз в ≈10.2 с; для профилей сна используется хост-опрос `bench/ina_log.py` |
+| INA3221 на ESP32-мосту | I2C моста, адрес `0x41`, шунт 100 мОм | второй измеритель на мосту `192.168.99.189` (прошивка `1.11.1`): **CH3 — вход 5 В всего DUT**, CH2 — вспомогательная ветвь, зависит от питания DUT (≈170 мА при включённом DUT и ≈11 мА при выключенном), CH1 — вспомогательная ветвь (≈20 мА при включённом DUT); `GET /sensor` отдаёт `ina3221.chN.{bus_mv,shunt_uv,cur_01ma,pwr_01mw}` в 0.01 мА / 0.01 мВт (LSB 0.4 мА по шунту 100 мОм). CH3 выключается в `0.8 мА` при `POST /ext/power {"on":false}`. Собственный SD-лог `ina3221_chN.csv` пишет раз в ≈10.2 с; для профилей сна используется хост-опрос `bench/ina_log.py` |
 
 Требования к хосту: Python 3 и зависимости из `bench/requirements.txt`;
 `bench/setup.sh` создаёт venv в `output/bench/venv`, запуск — `bench/run.sh`.
@@ -62,19 +62,19 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 
 | Узел | Адрес |
 |---|---|
-| Устройство (DUT), NAND | `192.168.52.33` (DHCP; адрес может смениться — сверяйте `ifconfig eth0` или `/api/status`) |
-| Устройство (DUT), NFS | `192.168.52.150` (статический из `ip=` в `sys_bootargs`) |
-| Хост TFTP/NFS | `192.168.52.200` |
-| UART-мост (ESP32-C6, ESP32-OKO-KVM) | `192.168.52.17`: TCP `23` (telnet, консоль DUT, 115200 8N1), TCP `2323` (telnet UART1); HTTP `:80` — REST API (конфиг, SD-логи, питание/сброс DUT, логи ESP); мониторы UART `:2324`/`:24` (read-only, выключены по умолчанию) |
-| Хост, приёмник UDP/RTP (MediaMTX) | `192.168.52.200`: `5600/udp` (вход от камеры), `8554/tcp` (RTSP), `8000–8001/udp` (RTP/RTCP для RTSP-читателей), `8888/tcp` (HLS), `8889/tcp` (WebRTC), `8189/udp` (WebRTC ICE), `9997/tcp` — control API только на `127.0.0.1` |
-| Хост, MQTT | `192.168.52.200`: `1883/tcp` — брокер `oko-mqtt-broker` (логин обязателен), `8092/tcp` — HTTP-API рекордера `oko-mqtt-recorder` |
+| Устройство (DUT), NAND | `192.168.99.188` (DHCP; адрес может смениться — сверяйте `ifconfig eth0` или `/api/status`) |
+| Устройство (DUT), NFS | `192.168.99.150` (статический из `ip=` в `sys_bootargs`) |
+| Хост TFTP/NFS | `192.168.99.200` |
+| UART-мост (ESP32-C6, ESP32-OKO-KVM) | `192.168.99.189`: TCP `23` (telnet, консоль DUT, 115200 8N1), TCP `2323` (telnet UART1); HTTP `:80` — REST API (конфиг, SD-логи, питание/сброс DUT, логи ESP); мониторы UART `:2324`/`:24` (read-only, выключены по умолчанию) |
+| Хост, приёмник UDP/RTP (MediaMTX) | `192.168.99.200`: `5600/udp` (вход от камеры), `8554/tcp` (RTSP), `8000–8001/udp` (RTP/RTCP для RTSP-читателей), `8888/tcp` (HLS), `8889/tcp` (WebRTC), `8189/udp` (WebRTC ICE), `9997/tcp` — control API только на `127.0.0.1` |
+| Хост, MQTT | `192.168.99.200`: `1883/tcp` — брокер `oko-mqtt-broker` (логин обязателен), `8092/tcp` — HTTP-API рекордера `oko-mqtt-recorder` |
 | Маска | `255.255.255.0` |
-| Шлюз | `192.168.52.254` |
+| Шлюз | `192.168.99.254` |
 
 В автономном режиме адрес `eth0` выдаётся по DHCP (`oko-lunch.sh` → `oko-net apply`).
-В NFS-режиме адрес задаётся в cmdline (`ip=192.168.52.150::…:off`), а `oko-lunch.sh`
+В NFS-режиме адрес задаётся в cmdline (`ip=192.168.99.150::…:off`), а `oko-lunch.sh`
 пропускает DHCP. Фактический адрес смотрите на DUT (`ifconfig eth0`) или в
-консоли UART (telnet-мост, §4). Для стабильных проверок зарезервируйте адрес `192.168.52.150`
+консоли UART (telnet-мост, §4). Для стабильных проверок зарезервируйте адрес `192.168.99.150`
 в DHCP-сервере лабораторной сети.
 
 ## 6. Учётные данные
@@ -122,7 +122,7 @@ bench/run.sh tftp_flash.py --no-reset                 # остаться в U-Bo
    ловит `Hit any key to stop autoboot`, иначе ждёт prompt `=>`.
    Плата в Maskrom/RKUART по консоли не восстанавливается — нужен power cycle.
 2. Проверяет разделы через `mtd list` и сеть (`ipaddr`/`serverip`/`gatewayip`,
-   `ping 192.168.52.200`).
+   `ping 192.168.99.200`).
 3. Для каждого компонента: `tftp ${ramdisk_addr_r} <образ>` (адрес
    `0x00e00000`, RAM от 14 МиБ), сверяет `Bytes transferred` с размером файла,
    затем `mtd erase <dev> <offset> <size>` и
@@ -221,7 +221,7 @@ bench/run.sh sleep_power.py --scenario aov --idle 20 --wake-interval 20 \
 
 # фактический сон и состояние развязки
 cat /sys/kernel/wakeup_reasons/last_suspend_time
-curl -s -u admin:… http://192.168.52.33/api/sleep   # usb_wait, sd_state, sd_reason
+curl -s -u admin:… http://192.168.99.188/api/sleep   # usb_wait, sd_state, sd_reason
 ```
 
 Ожидаемо: интервалы равны `wake_interval_s` (фактический сон, не окно
@@ -577,7 +577,7 @@ option bytes (см. KI-075 — защита записи не выставляе
    ```
    Скрипт собирает и запускает контейнер `services/` с `network_mode: host`:
    TFTP отдаёт `output/image` (`/srv/tftp`, chroot, `--foreground --secure`),
-   NFS-сервер экспортирует `output/srv/nfs/rootfs` для `192.168.52.0/24`.
+   NFS-сервер экспортирует `output/srv/nfs/rootfs` для `192.168.99.0/24`.
    Внутри контейнера путь экспорта — `/srv/nfs/rootfs`, поэтому строки
    `nfsroot=` на DUT не меняются. Логи — `docker logs -f oko-services`;
    раскладка и оговорки — `services/README.md`. Если на хосте ещё работают
@@ -594,13 +594,13 @@ option bytes (см. KI-075 — защита записи не выставляе
    выполните те же команды через `sudo rsync` от root.
 3. Переключить корень и проверить после перезагрузки:
    ```sh
-   bench/run.sh nfs_env.py status --host 192.168.52.33   # режим и адрес до переключения
-   bench/run.sh nfs_env.py on  --host 192.168.52.33      # NFS-root
-   bench/run.sh nfs_env.py off --host 192.168.52.150     # возврат на ubi0:rootfs
+   bench/run.sh nfs_env.py status --host 192.168.99.188   # режим и адрес до переключения
+   bench/run.sh nfs_env.py on  --host 192.168.99.188      # NFS-root
+   bench/run.sh nfs_env.py off --host 192.168.99.150     # возврат на ubi0:rootfs
    ```
-   `on` пишет `sys_bootargs` с `root=/dev/nfs … ip=192.168.52.150:…:off`,
+   `on` пишет `sys_bootargs` с `root=/dev/nfs … ip=192.168.99.150:…:off`,
    перезагружает плату и проверяет `/`, `/oem`, `/userdata` (nfs3 с
-   `192.168.52.200`); `off` пишет строку
+   `192.168.99.200`); `off` пишет строку
    `ubi.mtd=6 root=ubi0:rootfs rootfstype=ubifs rk_dma_heap_cma=66M` и проверяет
    `root=ubi0:rootfs` и `ubifs`. Логи — `output/bench/nfs-env-<дата>.log`.
    Строки и адреса — константы `bench/nfs_env.py` (`OKO_NFS_IP`,
@@ -742,7 +742,7 @@ bench/run.sh power.py cycle --off-seconds 5 --cookie-file output/bench/bridge.co
 bench/run.sh recover_dut.py --ssh --restart
 # вручную то же самое: power cycle, затем в первые ~15 с
 #   curl -s -u admin:oko-change-me -X POST \
-#     'http://192.168.52.33/api/sleep?enable=false&idle_timeout_s=3600'
+#     'http://192.168.99.188/api/sleep?enable=false&idle_timeout_s=3600'
 #   [sleep] enable:false, idle_timeout_s:15 в /userdata/divinus.yaml
 #   /etc/init.d/S21appinit stop; /etc/init.d/S21appinit start
 
@@ -809,13 +809,13 @@ ls /usr/share/zoneinfo/uclibc        # установленный набор з�
 hwclock -u                           # RTC идёт в UTC; вывод локальный, совпадает с date
 
 # контроллеры: версии, роль STM8, загрузчик
-curl -s -u admin:oko-change-me http://192.168.52.33/api/firmware
+curl -s -u admin:oko-change-me http://192.168.99.188/api/firmware
 /oem/usr/bin/oko-motor -b 3 -a 0x60 version
 /oem/usr/bin/oko-motor -b 3 -a 0x60 info
 /oem/usr/bin/oko-ec info
 
 # AF-метрика: 20 отсчётов; для SC230AI нужен contrast_af.enable=1 в IQ
-curl -s -X POST -u admin:oko-change-me 'http://192.168.52.33/api/focus?enable=1&motor=1'
+curl -s -X POST -u admin:oko-change-me 'http://192.168.99.188/api/focus?enable=1&motor=1'
 bench/run.sh focus_check.py --seconds 20 --interval 1 --snapshot
 # автофокус по контрастной сцене (opt-in): full + ROI + micro-fine (af=fine),
 # кривые в output/bench/
@@ -825,9 +825,9 @@ OKO_FOCUS_MOTOR_TESTS=1 OKO_FOCUS_AF_TESTS=1 bench/run.sh api_check.py
 lsmod | grep amneziawg
 /oem/usr/bin/awg version
 /usr/bin/oko-vpn status
-curl -s -u admin:oko-change-me http://192.168.52.33/api/vpn
+curl -s -u admin:oko-change-me http://192.168.99.188/api/vpn
 # полный прогон с пиром на хосте (см. bench/README.md, «VPN-пир на хосте»)
-bench/run.sh vpn_check.py --peer-host 192.168.52.1 \
+bench/run.sh vpn_check.py --peer-host 192.168.99.200 \
   --profile output/bench/vpn/awg0.conf
 
 # прошивка через WebUI: негативные проверки (400) и реальный STM8
@@ -853,19 +853,19 @@ cat /tmp/osd-dyn.txt; wc -c /tmp/osd-dyn.txt
 # это нормально; зависание/чёрный экран — откат на CPU и power cycle)
 LD_LIBRARY_PATH=/oem/usr/lib /oem/usr/bin/rgaImDemo --copy
 # конверсия YOLO на RGA: в логе не должно быть RGA_BLIT/falling back
-curl -s -u admin:oko-change-me -X POST 'http://192.168.52.33/api/yolo?convert=rga'
+curl -s -u admin:oko-change-me -X POST 'http://192.168.99.188/api/yolo?convert=rga'
 grep -aE 'rk_rga|RGA_BLIT|falling back' /tmp/divinus.log | tail
 
 # рамки детекции на потоке (2BPP RGN 12, слой 6): включение на лету
-curl -s -u admin:oko-change-me -X POST 'http://192.168.52.33/api/yolo?boxes=1'
+curl -s -u admin:oko-change-me -X POST 'http://192.168.99.188/api/yolo?boxes=1'
 grep -aE 'NN overlay region 12' /tmp/divinus.log | tail -1
 #   ожидается: "1920x1088 2BPP on 1 channel(s), layer 6"
 # для гарантированных детекций на статичной сцене: conf_threshold=0.05,
 # затем кадры RTSP и проверка красных/синих линий по краям рамок
-curl -s -u admin:oko-change-me -X POST 'http://192.168.52.33/api/yolo?conf_threshold=0.05'
-bench/run.sh osd_check.py --ip 192.168.52.33 --frames 3 --interval 1 --seconds 4
+curl -s -u admin:oko-change-me -X POST 'http://192.168.99.188/api/yolo?conf_threshold=0.05'
+bench/run.sh osd_check.py --ip 192.168.99.188 --frames 3 --interval 1 --seconds 4
 # выключение: регион уничтожается, кадры остаются чистыми
-curl -s -u admin:oko-change-me -X POST 'http://192.168.52.33/api/yolo?boxes=0'
+curl -s -u admin:oko-change-me -X POST 'http://192.168.99.188/api/yolo?boxes=0'
 # восстановить: conf_threshold=0.35, boxes=1, /api/cmd?save=1
 
 # RTSP отдаёт кадры при rtsp.enable=true и работающем VENC-канале
@@ -879,14 +879,14 @@ cat /proc/cmdline
 cat /proc/mtd
 
 # microSD: состояние, mount/unmount и формат (формат уничтожает данные карты)
-curl -s -u admin:oko-change-me http://192.168.52.33/api/storage
-curl -s -u admin:oko-change-me 'http://192.168.52.33/api/storage?action=unmount&token=<token>'
+curl -s -u admin:oko-change-me http://192.168.99.188/api/storage
+curl -s -u admin:oko-change-me 'http://192.168.99.188/api/storage?action=unmount&token=<token>'
 # без карты start=1 должен вернуть blocked и не создать файл в /oem или /userdata
-curl -s -u admin:oko-change-me 'http://192.168.52.33/api/record?enable=true&start=1'
+curl -s -u admin:oko-change-me 'http://192.168.99.188/api/record?enable=true&start=1'
 # с картой: format -> один раздел FAT32 OKO, затем запись 5 с и проверка MP4
 # token берётся из ответа /api/storage (поле format_token)
 curl -s -u admin:oko-change-me \
-  'http://192.168.52.33/api/storage?action=format&fs=fat32&confirm=FORMAT&token=<token>'
+  'http://192.168.99.188/api/storage?action=format&fs=fat32&confirm=FORMAT&token=<token>'
 ls -l /mnt/sdcard
 ls /oem/usr/ko | grep -E 'sc3336|mis5001|imx415|mia1321'   # пусто
 ls /oem/usr/share/iqfiles                                   # только sc230ai_*.json
@@ -898,8 +898,8 @@ hexdump -C /sys/class/i2c-adapter/i2c-3/of_node/clock-frequency
 # помощь фокусировке: AF-статистика (A6), мотор 0x60 и NPU в OSD
 bench/run.sh focus_check.py
 bench/run.sh focus_check.py --enable --polls 10
-curl -s -u admin:oko-change-me 'http://192.168.52.33/api/focus?map=1'
-curl -s -u admin:oko-change-me 'http://192.168.52.33/api/focus' | grep -o '"af":{[^}]*}'
+curl -s -u admin:oko-change-me 'http://192.168.99.188/api/focus?map=1'
+curl -s -u admin:oko-change-me 'http://192.168.99.188/api/focus' | grep -o '"af":{[^}]*}'
 i2cdetect -y 3 | grep -E ' 42 | 60 '
 # вторая строка несёт сводку SD: MEM FREE 77% SD FREE 14.8/14.8GiB
 cat /tmp/osd-sys.txt
@@ -926,13 +926,13 @@ ls -l project/app/stm8-motor/build/app-2.1.1.ihx \
 # Ethernet: MAC и настройки в env-разделе U-Boot
 fw_printenv oko_mac oko_net_mode oko_ipaddr oko_netmask oko_gateway oko_dns
 oko-net env
-curl -s -u admin:oko-change-me http://192.168.52.33/api/network
+curl -s -u admin:oko-change-me http://192.168.99.188/api/network
 # статический режим (сменить адрес на свободный; страница отключится)
 curl -s -u admin:oko-change-me \
-  'http://192.168.52.33/api/network?mode=static&ipaddr=192.168.52.220&netmask=255.255.255.0&gateway=192.168.52.254&dns=192.168.52.254'
+  'http://192.168.99.188/api/network?mode=static&ipaddr=192.168.99.220&netmask=255.255.255.0&gateway=192.168.99.254&dns=192.168.99.254'
 # после переподключения на .220 вернуть DHCP:
 curl -s -u admin:oko-change-me \
-  'http://192.168.52.220/api/network?mode=dhcp&ipaddr=192.168.52.220&netmask=255.255.255.0&gateway=192.168.52.254&dns=192.168.52.254'
+  'http://192.168.99.220/api/network?mode=dhcp&ipaddr=192.168.99.220&netmask=255.255.255.0&gateway=192.168.99.254&dns=192.168.99.254'
 # MAC/IP должны сохраняться после reboot; DHCP-клиент — только dhcpcd.
 # Полный update.img перезаписывает env: static-настройки задать заново,
 # MAC восстановится из serial.
@@ -944,8 +944,8 @@ ls -l /oem/usr/bin/divinus /userdata/divinus.enable
 ls -l /userdata/divinus.yaml
 # проверка вырезанного состава (на хосте, после сборки)
 tools/native/check_image_contents.sh
-curl -s -u admin:oko-change-me http://192.168.52.33/api/status
-curl -s -u admin:oko-change-me -o /tmp/snap.jpg http://192.168.52.33/image.jpg
+curl -s -u admin:oko-change-me http://192.168.99.188/api/status
+curl -s -u admin:oko-change-me -o /tmp/snap.jpg http://192.168.99.188/image.jpg
 # OSD: time — bottom-right, telemetry (4 lines) — top-left, GPS — top-right,
 # msg — top-left below telemetry.
 # Смотреть в RTSP-потоке (кадры `/image.jpg` кодируются отдельным VENC-каналом
@@ -956,7 +956,7 @@ echo 'OKO MESSAGE 123' > /tmp/osd.fifo
 # через 60+ с reg3 гаснет: /tmp/osd-msg.txt пуст, /tmp/osd-msg.ts удалён
 ls -l /tmp/osd-dyn.txt /tmp/osd-msg.txt /tmp/osd.fifo
 # OSD с хоста: попарный диф регионов по RTSP, кадры и кропы в output/bench/
-bench/run.sh osd_check.py --ip 192.168.52.33 --seconds 17
+bench/run.sh osd_check.py --ip 192.168.99.188 --seconds 17
 # геометрия оверлеев и ePTZ: кроп, /mjpeg и /image.jpg, рестарт MP4
 bench/run.sh geometry_check.py --what zoom
 # NN-рамки и OSD под 0/90/180/270 — opt-in: модель, объект в кадре, штатив
@@ -965,7 +965,7 @@ OKO_GEOMETRY_TESTS=1 bench/run.sh geometry_check.py --what osd
 # сообщение в reg2: сначала на DUT, затем повторить osd_check.py
 bench/run.sh serial_exec.py "echo 'OKO MSG TEST' > /tmp/osd.fifo"
 # RTSP-корень divinus — без /live/0:
-# ffprobe -rtsp_transport tcp rtsp://admin:oko-change-me@192.168.52.33:554/
+# ffprobe -rtsp_transport tcp rtsp://admin:oko-change-me@192.168.99.188:554/
 
 # I2C3-M1 (GPIO1_D2/GPIO1_D3, 100 кГц) включён по умолчанию
 ls -l /dev/i2c-3
@@ -1060,20 +1060,20 @@ bluetoothctl list                       # адаптер после подклю
 
 ### UDP/RTP-раздача камеры (divinus → MediaMTX → RTSP)
 
-Камера шлёт «сырой» RTP (PT 96, H.265) на `192.168.52.200:5600` со своего
+Камера шлёт «сырой» RTP (PT 96, H.265) на `192.168.99.200:5600` со своего
 порта `stream.udp_srcport`; приёмник — контейнер `oko-mediamtx`
 (`services/stream/`). Учётные данные RTSP не нужны: путь `cam` доступен
 анонимно (стенд).
 
 ```sh
 # 1. конфигурация и живой процесс на DUT
-grep -A5 '^stream:' /userdata/divinus.yaml     # enable: true, dest: - udp://192.168.52.200:5600
+grep -A5 '^stream:' /userdata/divinus.yaml     # enable: true, dest: - udp://192.168.99.200:5600
 grep -A2 '^mp4:' /userdata/divinus.yaml        # enable: true, codec: H.265
 pidof divinus
 # в консоли UART после kill -HUP $(pidof divinus) ожидается:
 #   [stream] UDP streaming initialized on port 5600
-#   [stream] Added UDP client 192.168.52.200:5600 (ID 0)
-#   [media]  Starting streaming to udp://192.168.52.200:5600...
+#   [stream] Added UDP client 192.168.99.200:5600 (ID 0)
+#   [media]  Starting streaming to udp://192.168.99.200:5600...
 
 # 2. приёмник на хосте
 docker compose -f services/stream/docker-compose.yml ps
@@ -1098,7 +1098,7 @@ docker exec oko-mediamtx ffprobe -v error -show_streams rtsp://127.0.0.1:8554/ca
 
 ### 2026-11-14: ESP32-мост ESP32-OKO-KVM — REST API и лог UART (сверено 2026-11-22)
 
-К UART0 RV1106 подключён ESP32-C6-мост `192.168.52.17`; прошивка —
+К UART0 RV1106 подключён ESP32-C6-мост `192.168.99.189`; прошивка —
 [ESP32-OKO-KVM](https://github.com/spectrespc/ESP32-OKO-KVM) (на стенде
 `1.11.1`, слот `ota_1`; в `ota_0` лежит `1.9.0`). Документация API upstream —
 `docs/api.md` того же репозитория (описывает 1.10.0 и одиночный INA219/INA226);
@@ -1106,12 +1106,12 @@ docker exec oko-mediamtx ffprobe -v error -show_streams rtsp://127.0.0.1:8554/ca
 `:23` и REST API по HTTP `:80` с cookie-сессией:
 
 ```bash
-curl -s -c /tmp/c -X POST http://192.168.52.17/auth/login \
+curl -s -c /tmp/c -X POST http://192.168.99.189/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin"}'
 curl -s -b /tmp/c -o output/bench/uar0.log \
-  'http://192.168.52.17/sd/download?path=uar0.log'
-curl -s -b /tmp/c -X POST http://192.168.52.17/auth/logout
+  'http://192.168.99.189/sd/download?path=uar0.log'
+curl -s -b /tmp/c -X POST http://192.168.99.189/auth/logout
 ```
 
 Коды, которые надо различать: `401 {"error":"Authentication required"}` —
@@ -1188,14 +1188,14 @@ telnet-моста и работают при подключённом управ
 замена «второму клиенту моста» (на стенде не проверено).
 
 Живая консоль и команды — через `bench/serial_exec.py`
-(`telnet://192.168.52.17:23`). Лог полезен, когда плата уже не отвечает по
+(`telnet://192.168.99.189:23`). Лог полезен, когда плата уже не отвечает по
 SSH/HTTP: в нём остаются kernel panic/oops, `sfc`/UBIFS и сообщения `divinus`
 до зависания. `uar0.log` — артефакт в `output/bench/` (не в `/tmp`);
 cookie-файл `/tmp/c` живёт одну сессию.
 
 ### 2026-11-14: деградация SPI NAND после серии power cycle
 
-После нескольких аварийных снятий питания на DUT (`192.168.52.33`) появились
+После нескольких аварийных снятий питания на DUT (`192.168.99.188`) появились
 ошибки SPI NAND и UBIFS:
 
 ```
@@ -1326,8 +1326,8 @@ oops, `rga2_reg`) каждые 10 с, JSON в `output/bench/rgn/`.
 
 ```sh
 # здоровье NAND перед экспериментом (гейт: 0 sfc timeout, 0 UBIFS error)
-bench/run.sh dut.py --host 192.168.52.33 'dmesg -l err -l warn' 'uptime'
-bench/run.sh dut.py --host 192.168.52.33 'touch /oem/probe' 'sync'
+bench/run.sh dut.py --host 192.168.99.188 'dmesg -l err -l warn' 'uptime'
+bench/run.sh dut.py --host 192.168.99.188 'touch /oem/probe' 'sync'
 
 # baseline 30 мин: main + OSD + IVS без рамок
 bench/run.sh rgn_boxes_check.py --mode observe --target ivs --seconds 1800
@@ -1429,7 +1429,7 @@ DTS есть `rockchip,rv1106`, все `.ko` пересобраны `./build.sh 
    сном **не является** (monotonic не идёт в deep suspend).
 9. Heartbeat-кадр (Snapshot): в `[sleep]` добавить `heartbeat: true`,
    `heartbeat_interval_s: 0`, `heartbeat_retries: 3`, включить `[http_post]`
-   с `host: 192.168.52.200:8090` и `url: /ingest/frame`; SIGHUP. На тихом
+   с `host: 192.168.99.200:8090` и `url: /ingest/frame`; SIGHUP. На тихом
    цикле после `wake_check_s` в консоли `[heartbeat] sent (wake cycle N, …)`,
    в приёмнике — `PUT /ingest/heartbeat` (JPEG + `X-Heartbeat*`/`X-OKO-*`;
    `X-OKO-Motion-Area: -1` при выключенном IVS). Тихий цикл без карточки
@@ -1651,8 +1651,8 @@ docker exec oko-mqtt-broker mosquitto_sub -h 127.0.0.1 -u oko-rec -P oko-rec \
 
 ```sh
 curl -u admin:oko-change-me -X POST \
- 'http://192.168.52.33/api/mqtt?enable=1&host=192.168.52.200%3A1883&login=oko&password=oko&keepalive_s=60&telemetry_interval_s=30&publish_events=1&publish_telemetry=1'
-curl -u admin:oko-change-me http://192.168.52.33/api/mqtt
+ 'http://192.168.99.188/api/mqtt?enable=1&host=192.168.99.200%3A1883&login=oko&password=oko&keepalive_s=60&telemetry_interval_s=30&publish_events=1&publish_telemetry=1'
+curl -u admin:oko-change-me http://192.168.99.188/api/mqtt
 # enable/host/.../connected/sent/failed/queued/dropped/last_error,
 # resolved_client_id и полные темы event_topic/telemetry_topic/status_topic
 ```
@@ -1765,7 +1765,7 @@ idle 15, wake_check 10…20, heartbeat=0`) и перезапускает `divinu
   -12` в `dmesg -l err`, `/image.jpg` отвечает 503, RTSP не отдаёт кадры.
   Высокий `loadavg` и потоки ядра в `DW` (`vlog`, `valloc`, `vpss`, `venc`, …)
   сами по себе не признак — они висят в `DW` и на здоровой плате. Лечение —
-  только перезагрузка (`bench/run.sh dut.py --host 192.168.52.33 'reboot'`,
+  только перезагрузка (`bench/run.sh dut.py --host 192.168.99.188 'reboot'`,
   ожидание 50–60 с); перед замерами геометрии проверяйте, что `/image.jpg`
   отвечает 200 и RTSP отдаёт кадры. После нескольких циклов
   `focus?enable=1/0` AF-метрика может оставаться `idle`/`no_stats` до
@@ -1888,10 +1888,10 @@ idle 15, wake_check 10…20, heartbeat=0`) и перезапускает `divinu
   `rp_filter` all/default/eth0 = 0, `arp_ignore`/`arp_announce` = 0;
   после `oko-route once` — `arp_ignore=1`, `arp_announce=2` (all+default),
   `rp_filter` остаётся 0, потому что строгий режим не включён.
-  Стендовый прогон 2026-11-12: eth0 DHCP `192.168.52.33/24` + wlan0
-  static `192.168.52.44/24` в одной подсети через тестовую AP
-  (`192.168.52.201`, `OKO-BENCH`). Параллельный ping 20/20 на каждый адрес —
-  0% потерь; `ip route get 192.168.52.200 from .33` → `eth0`,
+  Стендовый прогон 2026-11-12: eth0 DHCP `192.168.99.188/24` + wlan0
+  static `192.168.99.44/24` в одной подсети через тестовую AP
+  (`192.168.99.201`, `OKO-BENCH`). Параллельный ping 20/20 на каждый адрес —
+  0% потерь; `ip route get 192.168.99.200 from .33` → `eth0`,
   `... .201 from .44` → `wlan0`; на PC `.33` привязан к MAC eth0,
   `.44` — к MAC wlan0, flap нет; HTTP-снимок и RTSP DESCRIBE — 200 на
   обоих адресах; dead-шлюз eth (iptables DROP ICMP) → `eth_demoted=1`,

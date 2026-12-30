@@ -2,7 +2,7 @@
 """Log in to the DUT over UART and run shell commands.
 
 The console defaults to the ESP32 telnet-UART bridge,
-telnet://192.168.52.17:23 (override with --port or OKO_SERIAL_PORT).  A
+telnet://192.168.99.189:23 (override with --port or OKO_SERIAL_PORT).  A
 local adapter also works: pass /dev/ttyACM0 or a plain device path.  The
 default credentials are the public vendor ones from TESTBENCH.md; the
 password can be overridden with OKO_DUT_PASSWORD.

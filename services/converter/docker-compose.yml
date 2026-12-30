@@ -6,7 +6,7 @@ services:
     image: oko-converter:latest
     container_name: oko-converter
     # Host networking matches the rest of the stand: the operator opens
-    # http://192.168.52.200:8091/ directly, without a port mapping.
+    # http://192.168.99.200:8091/ directly, without a port mapping.
     network_mode: host
     restart: unless-stopped
     environment:

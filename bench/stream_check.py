@@ -244,10 +244,10 @@ def expected_fps(mp4):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--dut-host", default=os.environ.get("OKO_DUT_HOST", "192.168.52.15"),
-                        help="camera address (default: env OKO_DUT_HOST or 192.168.52.15)")
-    parser.add_argument("--server-host", default=os.environ.get("OKO_STREAM_HOST", "192.168.52.200"),
-                        help="MediaMTX host (default: env OKO_STREAM_HOST or 192.168.52.200)")
+    parser.add_argument("--dut-host", default=os.environ.get("OKO_DUT_HOST", "192.168.99.188"),
+                        help="camera address (default: env OKO_DUT_HOST or 192.168.99.188)")
+    parser.add_argument("--server-host", default=os.environ.get("OKO_STREAM_HOST", "192.168.99.200"),
+                        help="MediaMTX host (default: env OKO_STREAM_HOST or 192.168.99.200)")
     parser.add_argument("--rtsp-port", type=int, default=8554)
     # The control API is bound to loopback by mediamtx.yml on purpose, so it
     # is not reachable through the stand address.

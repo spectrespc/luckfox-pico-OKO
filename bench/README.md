@@ -1,7 +1,7 @@
 # Утилиты тестового стенда
 
 Скрипты для работы с DUT (`Luckfox Pico Pro Max`, RV1106) по UART, SSH и RTSP.
-Консоль по умолчанию — ESP32 telnet-UART bridge `telnet://192.168.52.17:23`
+Консоль по умолчанию — ESP32 telnet-UART bridge `telnet://192.168.99.189:23`
 (`bench/uart.py`: минимальный telnet-клиент, отвечает на IAC и вырезает его
 из потока); локальный USB-UART `/dev/ttyACM*` остаётся резервом.
 Каталог не участвует в сборке прошивки; зависимости ставятся в отдельный venv
@@ -37,7 +37,7 @@ U-Boot — Maskrom, USB-порт занят хабом (TESTBENCH §7).
 
 | Скрипт | Назначение |
 |---|---|
-| `serial_exec.py` | вход в консоль по UART (telnet-мост `192.168.52.17:23` или `/dev/ttyACM*`, 115200 8N1) и выполнение команд на DUT; `--listen N` — зеркало консоли без логина на N секунд (окно простоя перед suspend/resume, когда вывод после приглашения `login:` уже не пишется в `uar0.log`) |
+| `serial_exec.py` | вход в консоль по UART (telnet-мост `192.168.99.189:23` или `/dev/ttyACM*`, 115200 8N1) и выполнение команд на DUT; `--listen N` — зеркало консоли без логина на N секунд (окно простоя перед suspend/resume, когда вывод после приглашения `login:` уже не пишется в `uar0.log`) |
 | `power.py` | питание DUT через ESP32-мост: `off`, `on`, `cycle --off-seconds N`, `reset`; вход `admin`/`admin` (env `OKO_BRIDGE*`) и обязательный logout — мост держит не больше трёх сессий, иначе логин отвечает `429 Too many active sessions`; `--cookie-file` переиспользует готовую сессию |
 | `recover_dut.py` | аварийное восстановление DUT после неудачного `[sleep]`: ровно один power cycle через мост (одна cookie-сессия, logout), затем немедленное `POST /api/sleep?enable=false&idle_timeout_s=3600`, чтобы камера не уснула снова; `--ssh` правит `[sleep] enable:false` и `idle_timeout_s:15` в `/userdata/divinus.yaml`, `--restart` перезапускает divinus; при `429` не логинится повторно, а просит ручной ребут моста |
 | `ina_log.py` | опрос `GET /sensor` ESP32-моста и запись INA3221 CH1..CH3 в CSV: `ts_host_epoch_ms`, `ts_bridge_uptime_ms`, `phase`, `ch`, `bus_mv`, `shunt_uv`, `cur_ma`, `power_mw`, `err`; keep-alive, `--hz` (по умолчанию 2), `--duration`, `--until-marker`, `--channel`, `--summary-json`; импортируемый API `start_logging()`/`set_phase()`/`stop()`, logout по умолчанию; артефакты в `output/bench/power/` |
@@ -91,7 +91,7 @@ bench/run.sh netboot.py reboot
 bench/run.sh netboot.py cmd 'printenv ipaddr'
 
 # OSD: 17 с наблюдения; время меняется за 1 с, телеметрия и GPS — за 16 с
-bench/run.sh osd_check.py --ip 192.168.52.33 --seconds 17
+bench/run.sh osd_check.py --ip 192.168.99.188 --seconds 17
 
 # свои регионы (имя:x0,y0,x1,y1;...)
 bench/run.sh osd_check.py --regions 'telemetry:0,16,760,160;gps:1500,16,1920,64'
@@ -114,7 +114,7 @@ OKO_FOCUS_MOTOR_TESTS=1 OKO_FOCUS_AF_TESTS=1 bench/run.sh api_check.py
 
 # mDNS: имя и адрес берутся из GET /api/mdns; ответ ждём 5 с
 bench/run.sh mdns_check.py
-bench/run.sh mdns_check.py oko-e80e --ip 192.168.52.33 --timeout 10
+bench/run.sh mdns_check.py oko-e80e --ip 192.168.99.188 --timeout 10
 # после POST /api/mdns?enable=0 ответов быть не должно (код 0)
 bench/run.sh mdns_check.py --absent
 
@@ -320,7 +320,7 @@ sudo ip link set awgpeer0 up
 ```
 
 Затем на DUT импортируется профиль (Network → VPN или API) и запускается
-`bench/run.sh vpn_check.py --peer-host 192.168.52.1 --profile output/bench/vpn/awg0.conf`.
+`bench/run.sh vpn_check.py --peer-host 192.168.99.200 --profile output/bench/vpn/awg0.conf`.
 Для reboot-проверки автозапуска добавьте `--reboot`; профиль удаляется в конце,
 если не указан `--keep`. Артефакты: `output/bench/vpn/report.json`, `ssh.log`,
 `profile.conf`.
@@ -340,7 +340,7 @@ sudo iptables -t nat -A POSTROUTING -o <uplink> -j MASQUERADE
 
 Пример прогона: `bench/run.sh vpn_check.py --type ovpn
 --profile output/bench/vpn/client.ovpn --creds-user oko --creds-pass secret
---ping-target 10.8.0.1 --iperf-peer 192.168.52.1 --reboot`.
+--ping-target 10.8.0.1 --iperf-peer 192.168.99.200 --reboot`.
 
 ## Netboot (TFTP/NFS)
 
@@ -374,17 +374,17 @@ bench/run.sh netboot.py reboot --uboot-command download
 в штатный образ.
 
 ```sh
-# режим и адрес DUT до переключения (при DHCP это 192.168.52.33)
-bench/run.sh nfs_env.py status --host 192.168.52.33
+# режим и адрес DUT до переключения (при DHCP это 192.168.99.188)
+bench/run.sh nfs_env.py status --host 192.168.99.188
 
-# NFS-root: reboot, ожидание SSH на 192.168.52.150, проверка /,/oem,/userdata
-bench/run.sh nfs_env.py on --host 192.168.52.33
+# NFS-root: reboot, ожидание SSH на 192.168.99.150, проверка /,/oem,/userdata
+bench/run.sh nfs_env.py on --host 192.168.99.188
 
 # возврат на ubifs: проверка root=ubi0:rootfs и ubifs в mount
-bench/run.sh nfs_env.py off --host 192.168.52.150
+bench/run.sh nfs_env.py off --host 192.168.99.150
 
 # только записать переменную без перезагрузки
-bench/run.sh nfs_env.py on --no-reboot --host 192.168.52.150
+bench/run.sh nfs_env.py on --no-reboot --host 192.168.99.150
 ```
 
 Строки `on`/`off` повторяют `netboot.py` и дефолт `output/image/.env.txt`;
@@ -398,31 +398,31 @@ TESTBENCH.md §7D.
 |---|---|---|
 | `OKO_BENCH_OUT` | `output/bench` | каталог логов, кадров и кропов |
 | `OKO_BENCH_VENV` | `$OKO_BENCH_OUT/venv` | путь к virtualenv |
-| `OKO_SERIAL_PORT` | `telnet://192.168.52.17:23` | консоль: `telnet://host:port` (ESP32-мост) или `/dev/ttyACM*` |
-| `OKO_BRIDGE` | `192.168.52.17` | адрес ESP32-моста (REST, `/sensor`, питание DUT) |
+| `OKO_SERIAL_PORT` | `telnet://192.168.99.189:23` | консоль: `telnet://host:port` (ESP32-мост) или `/dev/ttyACM*` |
+| `OKO_BRIDGE` | `192.168.99.189` | адрес ESP32-моста (REST, `/sensor`, питание DUT) |
 | `OKO_BRIDGE_USER` / `OKO_BRIDGE_PASSWORD` | `admin` / `admin` | учётка моста; в свежей прошивке пароль может быть сгенерирован при первом старте |
-| `OKO_DUT_HOST` | `192.168.52.150` | адрес DUT по умолчанию (SSH/RTSP; текущий DHCP-адрес — `192.168.52.33`, см. TESTBENCH.md §5) |
+| `OKO_DUT_HOST` | `192.168.99.150` | адрес DUT по умолчанию (SSH/RTSP; текущий DHCP-адрес — `192.168.99.188`, см. TESTBENCH.md §5) |
 | `OKO_DUT_PASSWORD` | `oko-change-me` | пароль HTTP Basic/WebUI (как в `api_check.py`) |
 | `OKO_DUT_SSH_PASSWORD` | `luckfox` | пароль root для SSH (публичный вендорский дефолт) |
 | `OKO_RTSP_USER` / `OKO_RTSP_PASS` | `admin` / `oko-change-me` | учётка divinus (фабричный дефолт) |
 | `OKO_EVENTS_URL` | `http://127.0.0.1:8090` | адрес `services/events` с хоста (проверки в `event_check.py`/`heartbeat_check.py`) |
-| `OKO_EVENTS_ADDR` | `192.168.52.200:8090` | адрес приёмника, который прописывается камере в `http_post.host` для heartbeat |
+| `OKO_EVENTS_ADDR` | `192.168.99.200:8090` | адрес приёмника, который прописывается камере в `http_post.host` для heartbeat |
 | `OKO_MQTT_URL` | `http://127.0.0.1:8092` | HTTP-API рекордера `services/mqtt` с хоста (`mqtt_check.py`) |
-| `OKO_MQTT_ADDR` | `192.168.52.200:1883` | адрес брокера, который прописывается камере в `mqtt.host` |
+| `OKO_MQTT_ADDR` | `192.168.99.200:1883` | адрес брокера, который прописывается камере в `mqtt.host` |
 | `OKO_MQTT_USER` / `OKO_MQTT_PASS` | `oko` / `oko` | стендовая учётка устройства у брокера |
 | `OKO_MQTT_REC_USER` / `OKO_MQTT_REC_PASS` | `oko-rec` / `oko-rec` | учётка рекордера |
 | `OKO_WIFI_SSID` / `OKO_WIFI_PSK` | — | стендовая точка доступа для ручных STA-проверок; в репозиторий не пишутся |
 | `OKO_UPLINK_DUT` | `192.168.44.50` | адрес DUT по Wi-Fi для `uplink_soak.py` (управление и проверка wlan-аплинка) |
-| `OKO_UPLINK_ETH` | `192.168.52.33` | адрес DUT по Ethernet для `uplink_soak.py` |
+| `OKO_UPLINK_ETH` | `192.168.99.188` | адрес DUT по Ethernet для `uplink_soak.py` |
 | `OKO_UPLINK_AP_IF` / `OKO_UPLINK_AP_IP` | `wlan0` / `192.168.44.1` | интерфейс и адрес временной точки доступа на хосте (контейнер `oko-services`) |
-| `OKO_TFTP_HOST` | `192.168.52.200` | `serverip` для TFTP/NFS (netboot) |
-| `OKO_NFS_IP` | `192.168.52.150` | статический адрес DUT в NFS-режиме (`nfs_env.py`, `ip=`) |
-| `OKO_NAND_HOST` | `192.168.52.33` | DHCP-адрес DUT в NAND-режиме (проверка после `nfs_env.py off`) |
+| `OKO_TFTP_HOST` | `192.168.99.200` | `serverip` для TFTP/NFS (netboot) |
+| `OKO_NFS_IP` | `192.168.99.150` | статический адрес DUT в NFS-режиме (`nfs_env.py`, `ip=`) |
+| `OKO_NAND_HOST` | `192.168.99.188` | DHCP-адрес DUT в NAND-режиме (проверка после `nfs_env.py off`) |
 | `OKO_CMA_SIZE` | `66M` | `rk_dma_heap_cma` в строках `nfs_env.py`/`netboot.py` (как `RK_BOOTARGS_CMA_SIZE`) |
 | `OKO_LOG_BUF_LEN` | — | если задано (например `1M`), `netboot.py` добавляет `log_buf_len=` в `sys_bootargs`: 16 КиБ ring buffer меньше одного цикла `pm_print_times` |
 | `OKO_EC_BUS` | `3` | номер шины i2c-tools (`3` = `/dev/i2c-3`) для `ec_bus_soak.py` |
-| `OKO_GATEWAY` | `192.168.52.254` | `gatewayip` (netboot) |
-| `OKO_NFSROOT` | `192.168.52.200:/srv/nfs/rootfs` | NFS-корень для `sys_bootargs` |
+| `OKO_GATEWAY` | `192.168.99.254` | `gatewayip` (netboot) |
+| `OKO_NFSROOT` | `192.168.99.200:/srv/nfs/rootfs` | NFS-корень для `sys_bootargs` |
 | `OKO_VPN_PEER` | — | адрес VPN-пира на хосте для `vpn_check.py` (`--peer-host` важнее) |
 | `OKO_VPN_USER` / `OKO_VPN_PASS` | — | учётка `auth-user-pass` для OpenVPN-профиля (`--creds-user/--creds-pass`) |
 
@@ -606,20 +606,20 @@ USB-адаптер RTL8821CU (`0bda:c811`) настраивается через
 
 ```sh
 # состояние и скан
-curl -u admin:oko-change-me http://192.168.52.15/api/wifi
-curl -u admin:oko-change-me 'http://192.168.52.15/api/wifi?scan=1'
-sleep 14; curl -u admin:oko-change-me http://192.168.52.15/api/wifi/scan
+curl -u admin:oko-change-me http://192.168.99.188/api/wifi
+curl -u admin:oko-change-me 'http://192.168.99.188/api/wifi?scan=1'
+sleep 14; curl -u admin:oko-change-me http://192.168.99.188/api/wifi/scan
 
 # STA (пароль не попадает в историю: читайте из переменной окружения)
 curl -u admin:oko-change-me -X POST \
   --data-urlencode 'mode=sta' --data-urlencode "ssid=$OKO_WIFI_SSID" \
   --data-urlencode "psk=$OKO_WIFI_PSK" --data-urlencode 'dhcp=on' \
-  http://192.168.52.15/api/wifi
+  http://192.168.99.188/api/wifi
 
 # SoftAP-фолбэк
 curl -u admin:oko-change-me -X POST \
   --data-urlencode 'mode=ap' --data-urlencode 'ap_ssid=OKO-TEST' \
-  http://192.168.52.15/api/wifi
+  http://192.168.99.188/api/wifi
 ```
 
 `/api/wifi/apinfo` отдаёт SSID/пароль/адрес точки доступа, в том числе
@@ -646,10 +646,10 @@ pass=change-me-123
 # ip: dhcp | static
 ip=dhcp
 # для static:
-ipaddr=192.168.52.60
+ipaddr=192.168.99.60
 netmask=255.255.255.0
-gateway=192.168.52.254
-dns=192.168.52.254
+gateway=192.168.99.254
+dns=192.168.99.254
 # пусто — OKO-XXXX из MAC
 ap_ssid=OKO-LAB
 # пусто — заводский ybrjveytljdthzq; точка всегда WPA2-PSK, не открытая
@@ -663,7 +663,7 @@ ap_psk=hotspot-pass-1
 
 - После двух и более тяжёлых медиа-прогонов подряд (`ui_check.py`,
   `geometry_check.py`, ручная отладка ePTZ/поворота) перезагружайте DUT:
-  `bench/run.sh dut.py --host 192.168.52.33 'reboot'` и подождите 50–60 с.
+  `bench/run.sh dut.py --host 192.168.99.188 'reboot'` и подождите 50–60 с.
 - Признаки исчерпания CMA (решающие): `dmesg -l err` с
   `cma_alloc ... ret: -12`, `/image.jpg` отвечает 503, RTSP не отдаёт кадры.
   Высокий `loadavg` и потоки ядра в состоянии `DW` сами по себе не признак:
@@ -685,7 +685,7 @@ ap_psk=hotspot-pass-1
   и перелогиньтесь: `sudo usermod -aG dialout "$USER"`.
 - `device or resource busy` — порт держит другой процесс (`fuser /dev/ttyACM0`);
   `netboot.py` и `serial_exec.py` запускайте последовательно.
-- `cannot open telnet://192.168.52.17:23: timed out` — мост выключен или занят
+- `cannot open telnet://192.168.99.189:23: timed out` — мост выключен или занят
   другим telnet-клиентом; закройте его и повторите. Если мост недоступен,
   переключитесь на USB-UART: `OKO_SERIAL_PORT=/dev/ttyACM0`.
 - `U-Boot prompt not found` — устройство уже загрузило Linux (используйте

@@ -6,7 +6,7 @@ services:
     image: oko-events:latest
     container_name: oko-events
     # Same host-network convention as services/stream: the camera pushes to
-    # 192.168.52.200:8090 and the operator opens http://192.168.52.200:8090/.
+    # 192.168.99.200:8090 and the operator opens http://192.168.99.200:8090/.
     network_mode: host
     restart: unless-stopped
     environment:

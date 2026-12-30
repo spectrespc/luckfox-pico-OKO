@@ -27,7 +27,7 @@ srt: false
 moq: false
 
 # The stock policy lets the "any" user read, so every host on the lab subnet
-# (192.168.52.0/24) can watch the stream.  That is accepted for a stand that is
+# (192.168.99.0/24) can watch the stream.  That is accepted for a stand that is
 # not reachable from an untrusted network; before sharing it, add an explicit
 # authInternalUsers entry that grants read only to the bench addresses instead
 # of "any".

@@ -10,8 +10,8 @@ The default region boxes follow project/app/divinus/files/divinus.yaml
 changes, update the boxes here and in that YAML.
 
 Examples:
-    bench/run.sh osd_check.py --ip 192.168.52.150 --seconds 17
-    bench/run.sh osd_check.py --ip 192.168.52.150 --frames 20 --interval 1
+    bench/run.sh osd_check.py --ip 192.168.99.150 --seconds 17
+    bench/run.sh osd_check.py --ip 192.168.99.150 --frames 20 --interval 1
 """
 import argparse
 import os
@@ -73,7 +73,7 @@ def capture(url, frames, interval, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--ip", default=os.environ.get("OKO_DUT_HOST", "192.168.52.150"))
+    parser.add_argument("--ip", default=os.environ.get("OKO_DUT_HOST", "192.168.99.150"))
     parser.add_argument("--user", default=os.environ.get("OKO_RTSP_USER", "admin"))
     parser.add_argument("--password", default=os.environ.get("OKO_RTSP_PASS", "oko-change-me"))
     parser.add_argument("--regions", type=parse_regions, default=parse_regions(DEFAULT_REGIONS),

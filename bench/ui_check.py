@@ -13,7 +13,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 SHOTS = os.path.join("output", "bench", "ui")
@@ -471,11 +471,11 @@ def main():
             if "X-Event-Id" not in api_text or "/ingest/clip" not in api_text:
                 failures.append("the event API description is incomplete")
         href = page.evaluate(
-            "() => { updateHttpPostLink({host: '192.168.52.200:8090',"
+            "() => { updateHttpPostLink({host: '192.168.99.200:8090',"
             " receiver_url: ''});"
             " return document.getElementById('http_post_link').href; }")
         print("event receiver link:", href)
-        if not href.startswith("http://192.168.52.200:8090/"):
+        if not href.startswith("http://192.168.99.200:8090/"):
             failures.append("the receiver link is not built from host:8090: %r"
                             % href)
         hidden = page.evaluate(
@@ -503,7 +503,7 @@ def main():
             failures.append("the MQTT card note is incomplete")
         page.evaluate(
             "() => applyValues('mqtt', {enable: true,"
-            " host: '192.168.52.200:1883', password: true, connected: true,"
+            " host: '192.168.99.200:1883', password: true, connected: true,"
             " sent: 3, last_error: ''})")
         mqtt_fields = page.evaluate(
             "() => [document.getElementById('mqtt_password').value,"
@@ -513,7 +513,7 @@ def main():
         if mqtt_fields[0] != "":
             failures.append("the MQTT card echoes the password: %r"
                             % (mqtt_fields[0],))
-        if mqtt_fields[1] != "192.168.52.200:1883" or \
+        if mqtt_fields[1] != "192.168.99.200:1883" or \
                 mqtt_fields[2] in ("", "true", "false") or \
                 mqtt_fields[3] != "3":
             failures.append("the MQTT card did not render the status: %r"

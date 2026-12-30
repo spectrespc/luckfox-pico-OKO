@@ -9,7 +9,7 @@ Two backends share one pyserial-like interface (`read`, `write`,
   connection is a raw TCP stream with the usual IAC negotiation at the
   start, which is answered and stripped here.
 
-The target defaults to `telnet://192.168.52.17:23` and can be overridden
+The target defaults to `telnet://192.168.99.189:23` and can be overridden
 with `OKO_SERIAL_PORT` or the per-script `--port` option.  A value with a
 `telnet://` prefix or a `host:port` shape selects the telnet backend;
 anything else is treated as a serial device.
@@ -18,7 +18,7 @@ import os
 import re
 import socket
 
-DEFAULT_TARGET = "telnet://192.168.52.17:23"
+DEFAULT_TARGET = "telnet://192.168.99.189:23"
 DEFAULT_BAUDRATE = 115200
 
 _IAC = 0xFF

@@ -18,7 +18,7 @@ in `/oem/usr/share/oko/meta.img` (byte 0x1c0c; backup in
 `/tmp/oko-meta-ae.bin`, restored in `finally`), `--fast-resume exec|media`
 selects the resume path, `--heartbeat-interval` sets the RTC watchdog
 (default `--interval`, 0 disables).  The read-only bridge UART monitor
-(`--uart-host:--uart-port`, default `192.168.52.17:2324`) is captured to
+(`--uart-host:--uart-port`, default `192.168.99.189:2324`) is captured to
 `uart.log` and the markers `alwayson: enter`, `alwayson: md, resume`,
 `-ao-enter-`, `-ao-wake-`, `-ao-keep-clocks-` and `-ao-timeout-` give the
 MCU-side ENTER→MD and wake→API latencies per cycle.  A bridge auth session
@@ -64,7 +64,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = ROOT / "output" / "bench" / "aov-test" / "fast-resume-20261125"
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 USER = os.environ.get("OKO_RTSP_USER", "admin")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "oko-change-me")
 SSH_USER = os.environ.get("OKO_DUT_SSH_USER", "root")
@@ -947,7 +947,7 @@ def main():
                         help="прервать прогон при новых `csi size err`; "
                              "-1 отключает")
     parser.add_argument("--uart-host",
-                        default=os.environ.get("OKO_BRIDGE", "192.168.52.17"),
+                        default=os.environ.get("OKO_BRIDGE", "192.168.99.189"),
                         help="ESP32-мост для read-only UART-монитора")
     parser.add_argument("--uart-port", type=int, default=2324)
     parser.add_argument("--no-uart", action="store_true",

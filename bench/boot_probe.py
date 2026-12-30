@@ -31,7 +31,7 @@ import paramiko
 
 import uart
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 PASSWORD = os.environ.get("OKO_DUT_PASSWORD", "luckfox")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(os.environ.get("OKO_BENCH_OUT", os.path.join(ROOT, "output", "bench")), "boot")

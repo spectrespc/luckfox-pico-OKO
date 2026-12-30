@@ -44,7 +44,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT_ROOT = ROOT / "output" / "bench" / "i2c-diag"
 
-HOST = os.environ.get("OKO_DUT_HOST", "192.168.52.33")
+HOST = os.environ.get("OKO_DUT_HOST", "192.168.99.188")
 SSH_PASSWORD = os.environ.get("OKO_DUT_SSH_PASSWORD", "luckfox")
 
 I2C_BUS = 3
