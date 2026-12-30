@@ -354,6 +354,19 @@
   вывода «исправлено» нужен длительный soak (прежний триггер — ~288 циклов
   и деградация NAND). Артефакты: `output/bench/nand-aov-20261124/`
   (`sfc-watch.log`, `ubi_state.txt`, `dmesg.txt`).
+  **2026-12-30, ручное восстановление:** перенос upstream 9765a709 добавил
+  параметр модуля `nandcore.erase_bad_blocks` (по умолчанию `0`): при `0`
+  стирание помеченного bad-блока запрещено, при `1` разрешено с
+  предупреждением в `dmesg` и сбросом статуса BBT в `UNKNOWN`. Это
+  инструмент только для ручного восстановления: точкой отката остаётся
+  recovery-образ `output/image/download-aov.bin`; перед операциями с BBT
+  сделать бэкап/сохранить recovery-образ, при необходимости временно
+  выставить `echo 1 > /sys/module/nandcore/parameters/erase_bad_blocks`
+  (только для исправления ошибочной метки; стирание уничтожает содержимое
+  блока), проверить и пометить блоки `luckfox-nandctl check`/`fix` (бинарь
+  есть только в opt-in overlay `overlay-luckfox-buildroot-nand`, в
+  продуктовый образ не входит, `S22nandselftest` ни в одном профиле не
+  подключён) и вернуть параметр в `0`. Статус KI-071 остаётся **открыто**.
 
 - **KI-072. Профиль `-AOV`: 1M-раскладка, handshake MCU и кадентность
   исправлены; открыт gate ISP-handover.** Hpmcu (117 КБ) + SPL + DDR + usbplug дают
@@ -1614,6 +1627,18 @@ Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
   still required to call it fixed (the earlier trigger was ~288 cycles plus
   NAND degradation). Artifacts: `output/bench/nand-aov-20261124/`
   (`sfc-watch.log`, `ubi_state.txt`, `dmesg.txt`).
+  **2026-12-30, manual recovery:** the upstream 9765a709 import added the
+  `nandcore.erase_bad_blocks` module parameter (default `0`): at `0` erasing
+  a block marked bad is refused, at `1` it is allowed with a `dmesg` warning
+  and the BBT status is reset to `UNKNOWN`. This is a manual-recovery tool
+  only: `output/image/download-aov.bin` remains the rollback image; before
+  touching the BBT take a backup/keep the recovery image, temporarily set
+  `echo 1 > /sys/module/nandcore/parameters/erase_bad_blocks` when a wrong
+  marker must be cleared (erasing destroys the block contents), check/mark
+  blocks with `luckfox-nandctl check`/`fix` (the binary lives only in the
+  opt-in `overlay-luckfox-buildroot-nand` overlay, not in the product image;
+  `S22nandselftest` is enabled in no profile) and set the parameter back to
+  `0`. KI-071 stays **open**.
 
 - **KI-072. `-AOV` profile: the 1M layout, the MCU handshake and the cadence
   are fixed; the ISP-handover gate stays open.** Hpmcu (117 KB) + SPL + DDR + usbplug

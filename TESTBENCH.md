@@ -8,7 +8,7 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 
 | Поле | Значение |
 |---|---|
-| Дата обновления | `2026-11-27` |
+| Дата обновления | `2026-12-30` |
 | Ответственный | `<ФИО>` |
 | Статус | активен |
 | Назначение | сборка прошивки и прошивка SPI NAND для отладки IPC |
@@ -1218,6 +1218,29 @@ panic при `sync`. Это состояние платы/флеша, а не `d
 транзиентным после kernel panic, а не постоянной защитой записи. При
 повторении `sfc ... timeout` проверять питание/пайку NAND. Если `sfc ... timeout` повторяется
 и после перепрошивки — проверять питание/пайку SPI NAND, а не образ.
+
+### Ручное восстановление BBT SPI NAND (KI-071, 2026-12-30)
+
+Точка отката — recovery-образ `output/image/download-aov.bin`; перед любыми
+операциями с BBT сохранить бэкап/образ. В продуктовом ядре есть параметр
+`/sys/module/nandcore/parameters/erase_bad_blocks` (по умолчанию `0`):
+при `0` стирание помеченного bad-блока запрещено, при `1` разрешено с
+предупреждением и сбросом статуса BBT в `UNKNOWN`. Порядок ручного
+восстановления:
+
+1. Загрузить recovery-образ (`output/image/download-aov.bin`) по Maskrom/TFTP.
+2. Проверить BBT без записи: `luckfox-nandctl check` (бинарь —
+   `project/cfg/BoardConfig_IPC/overlay/overlay-luckfox-buildroot-nand/usr/bin/luckfox-nandctl`,
+   в продукт-образ не входит; скопировать вручную при необходимости).
+3. Только для исправления ошибочной метки временно выставить
+   `echo 1 > /sys/module/nandcore/parameters/erase_bad_blocks` (стирание
+   уничтожает содержимое блока), выполнить `luckfox-nandctl fix`/`unmark`
+   и вернуть `echo 0 > /sys/module/nandcore/parameters/erase_bad_blocks`.
+4. Перезагрузиться и убедиться, что параметр равен `N`, тома в `rw`, а
+   `dmesg` без `sfc`/`ubi` ошибок.
+
+`S22nandselftest` из `overlay-luckfox-buildroot-nand` ни в одном профиле не
+подключён и автоматически не запускается.
 
 ### 2026-11-14: kernel oops `dma_buf_release` после MPP/IVS
 

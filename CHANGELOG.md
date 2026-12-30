@@ -1763,6 +1763,24 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   `--interval-s`, `--soak`, `--no-restart`, `--upload-only`, metrics in
   `/tmp/tb_cycle.log` and a stop on the first `sfc`/`ubi` error. See
   `bench/README.md` and `TESTBENCH.md` §7-TB.
+- **Синхронизация с upstream `luckfox-pico` 9765a709 (2026-12-24).**
+  Перенесены новые сенсоры IMX415/MIA1321/MIS5001 (драйверы, IQ и таблицы
+  `make_meta`), MCU-профиль `rv1106_luckfox-GENERIC-ADC`, runtime-переключатели
+  `smart_door_runtime` и native UVC для `rk_smart_door`, плата Pico Pi
+  SPI NAND, Zero fastboot, обновлённые Ultra/ProMax fastboot DTS и
+  BoardConfig, SDIO Wi-Fi AIC8800DC, параметр ядра `nandcore.erase_bad_blocks`
+  (по умолчанию `0`), eth-MAC overlay `S11ethmac` и opt-in overlay
+  `overlay-luckfox-buildroot-nand` (`S22nandselftest` + `luckfox-nandctl`,
+  ни в один `RK_POST_OVERLAY` не добавлен).
+- **Sync with upstream `luckfox-pico` 9765a709 (2026-12-24).** Imported the
+  new IMX415/MIA1321/MIS5001 sensors (drivers, IQ and `make_meta` tables),
+  the `rv1106_luckfox-GENERIC-ADC` MCU profile, the `smart_door_runtime`
+  switches and native UVC for `rk_smart_door`, the Pico Pi SPI NAND board,
+  Zero fastboot, updated Ultra/ProMax fastboot DTS and BoardConfig, AIC8800DC
+  SDIO Wi-Fi, the `nandcore.erase_bad_blocks` kernel parameter (default `0`),
+  the `S11ethmac` eth-MAC overlay and the opt-in
+  `overlay-luckfox-buildroot-nand` overlay (`S22nandselftest` +
+  `luckfox-nandctl`, not added to any `RK_POST_OVERLAY`).
 
 ### Изменено
 
@@ -1788,6 +1806,34 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 - **bench:** `aov_resume_matrix.py` (alwayson scenario, `--meta-ae`, UART
   monitor) and `sleep_power.py` (alwayson scenario, `--fast-resume media`)
   updated; small `tftp_flash.py` fix.
+- **Синхронизация с upstream 9765a709: принятые хунки и отклонения.**
+  Приняты все хунки ядра, плат, overlay и скриптов из PR, кроме намеренных
+  отклонений OKO: вендорские `README.md`/`README_CN.md`/`UPDATE_LOG*.md` не
+  изменены; `project/build.sh` сохраняет версию из `UPDATE_LOG.md` и
+  OKO-правки (взяты только growup для `ubifs` и выбор носителя для Pi);
+  `luckfox_rv1106-tb.config` сохраняет `CONFIG_VIDEO_ROCKCHIP_THUNDER_BOOT_ISP=y`,
+  а LCD/VOP вынесены в отдельный `rv1106-lcd.config` и подключены только
+  Ultra fastboot; `overlay-luckfox-buildroot-nand` не добавлен в
+  `RK_POST_OVERLAY` ни одного профиля; отслеживаемые MCU-артефакты
+  (`auto_version.h`, `rtconfig.h`, `rtthread.elf/map`, `.config`) оставлены;
+  OKO-профили и их фиксированные размеры разделов не изменены, growup
+  `-(rootfs)` включён только в вендорских профилях;
+  `luckfox_rv1106_linux_defconfig` сохраняет `CONFIG_DTC_SYMBOLS=y` и уже
+  имеющийся `CONFIG_TUN=y`.
+- **Upstream 9765a709 sync: accepted hunks and deliberate deviations.** All
+  kernel, board, overlay and script hunks from the PR were accepted except
+  the deliberate OKO deviations: vendor `README.md`/`README_CN.md`/
+  `UPDATE_LOG*.md` were left untouched; `project/build.sh` keeps the
+  `UPDATE_LOG.md` version string and the OKO changes (only the `ubifs` growup
+  and the Pi medium selection were taken); `luckfox_rv1106-tb.config` keeps
+  `CONFIG_VIDEO_ROCKCHIP_THUNDER_BOOT_ISP=y`, while LCD/VOP moved into a
+  separate `rv1106-lcd.config` enabled only for Ultra fastboot;
+  `overlay-luckfox-buildroot-nand` is not added to any profile's
+  `RK_POST_OVERLAY`; the tracked MCU artifacts (`auto_version.h`,
+  `rtconfig.h`, `rtthread.elf/map`, `.config`) are kept; OKO profiles and
+  their fixed partition sizes are unchanged, and `-(rootfs)` growup is
+  enabled only in vendor profiles; `luckfox_rv1106_linux_defconfig` keeps
+  `CONFIG_DTC_SYMBOLS=y` and the existing `CONFIG_TUN=y`.
 
 ## [0.4.0] — 2026-11-20
 

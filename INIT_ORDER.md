@@ -296,6 +296,25 @@ U-Boot подхватывает из env только ключи из `CONFIG_EN
 upload → stage → apply → `sd_update` → postcheck проверен на стенде
 2026-11-10.
 
+### Опциональные скрипты вендорских overlay
+
+В таблице выше — фактический набор продуктивного rootfs OKO; дополнительные
+скрипты из вендорских overlay в него не входят:
+
+- `overlay-luckfox-fastboot/etc/init.d/S11ethmac` — лежит в
+  `project/cfg/BoardConfig_IPC/overlay/overlay-luckfox-fastboot/` и попадает
+  в TB-профили, которые подключают этот overlay; после монтирования
+  `/userdata` восстанавливает MAC `eth0` из `/userdata/ethadd.txt` (или
+  `/userdata/ethaddr.txt`) либо сохраняет текущий MAC.
+- `overlay-luckfox-buildroot-nand/etc/init.d/S22nandselftest` и
+  `/usr/bin/luckfox-nandctl` — лежат в opt-in overlay
+  `project/cfg/BoardConfig_IPC/overlay/overlay-luckfox-buildroot-nand/`, но
+  **не подключены** в `RK_POST_OVERLAY` ни одного профиля (включая
+  вендорские): при подключении скрипт на каждой загрузке запускает
+  `luckfox-nandctl fix -y -q` по всем `/proc/mtd` и меняет BBT (помечает
+  bad-блоки). Подключать вручную только для factory/recovery/новой платы;
+  ручная процедура — `KNOWN_ISSUES.md` KI-071 и `TESTBENCH.md` §8.
+
 ## 5. Запуск приложения (`S21appinit` → `oko-lunch.sh`)
 
 `S21appinit` генерируется в `project/build.sh` (функция `__PACKAGE_OEM`) и копируется в
