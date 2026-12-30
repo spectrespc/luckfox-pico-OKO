@@ -1834,6 +1834,16 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   their fixed partition sizes are unchanged, and `-(rootfs)` growup is
   enabled only in vendor profiles; `luckfox_rv1106_linux_defconfig` keeps
   `CONFIG_DTC_SYMBOLS=y` and the existing `CONFIG_TUN=y`.
+- **NFS-экспорт стенда: добавлена подсеть `192.168.99.0/24`.** В
+  `services/conf/exports` рядом с прежней `192.168.52.0/24` разрешён новый
+  план IP стенда (DUT `192.168.99.188`, мост `192.168.99.189`, хост
+  `192.168.99.200`), чтобы netboot/NFS работал после переезда без правки
+  экспорта.
+- **Stand NFS export: added the `192.168.99.0/24` subnet.** Alongside the
+  old `192.168.52.0/24`, `services/conf/exports` now allows the new stand IP
+  plan (DUT `192.168.99.188`, bridge `192.168.99.189`, host
+  `192.168.99.200`) so netboot/NFS keeps working after the move without
+  editing the export.
 
 ## [0.4.0] — 2026-11-20
 
