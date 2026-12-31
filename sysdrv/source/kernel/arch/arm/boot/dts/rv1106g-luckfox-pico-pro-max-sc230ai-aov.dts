@@ -60,6 +60,9 @@
 		 * AP reads them with /dev/mem after resume. */
 		oko_isp3a_log: log@1660000 {
 			reg = <0x01660000 0x00010000>;
+			/* Keep the ring out of the linear map so the kernel can
+			 * ioremap it uncached during alwayson WFI handshakes. */
+			no-map;
 		};
 	};
 };

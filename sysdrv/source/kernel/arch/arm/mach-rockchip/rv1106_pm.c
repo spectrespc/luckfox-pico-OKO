@@ -743,14 +743,28 @@ static void clock_suspend(void);
 static void clock_resume(void);
 
 /*
- * RTC alarm GIC line: the DTS rtc@ff1c0000 uses <GIC_SPI 98>, i.e. hwirq 98
- * (Linux IRQ 130).  suspend_device_irqs() masks it, so the alwayson WFI
+ * RTC alarm GIC line: the DTS rtc@ff1c0000 uses <GIC_SPI 98>, which the GIC
+ * irq domain maps to hwirq 32 + 98 = 130 (Linux IRQ 22, /proc/interrupts
+ * shows hwirq 130).  suspend_device_irqs() masks it, so the alwayson WFI
  * path must re-enable the distributor line just like the mailbox line;
  * the RTC driver only marks it as a wake IRQ in its .suspend callback.
  */
-#define RV1106_RTC_ALARM_IRQ	98
+#define RV1106_RTC_ALARM_IRQ	130
+
+/* The RTC alarm line is level-high; keep it level so a line that is already
+ * high before WFI still wakes the CPU after gic_irq_clear_pending(). */
+static void gic_irq_set_level(int irq)
+{
+	writel_clrset_bits(0x3 << (irq % 16 * 2), 0x0,
+			   gicd_base + GIC_DIST_CONFIG + (irq >> 4 << 2));
+	dsb(sy);
+}
 
 static bool hpmcu_alwayson_armed;
+/* The DDR ring is at a fixed reserved physical address; keep it mapped for
+ * the lifetime of the kernel (a per-cycle ioremap failed after the first
+ * alwayson cycle on 2026-12-30 and turned every later arm into a timeout). */
+static void __iomem *isp3a_ring_map;
 
 static void hpmcu_start_alwayson(void)
 {
@@ -773,6 +787,7 @@ static void hpmcu_start_alwayson(void)
 static int rv1106_suspend_enter_alwayson(void)
 {
 	u32 cmd = 0;
+	u32 ring_tail = 0;
 	void __iomem *isp3a_ring;
 	int waited_us;
 	bool got = false;
@@ -797,6 +812,7 @@ static int rv1106_suspend_enter_alwayson(void)
 	if (READ_ONCE(oko_aov_alwayson_nomcu)) {
 		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
 		gic_irq_en(RV1106_RTC_ALARM_IRQ);
+		gic_irq_set_level(RV1106_RTC_ALARM_IRQ);
 		rkpm_printstr("-ao-nomcu-wfi-\n");
 		cpu_do_idle();
 		rkpm_printstr("-ao-nomcu-wake-\n");
@@ -863,7 +879,22 @@ static int rv1106_suspend_enter_alwayson(void)
 		rkpm_printstr("-ao-no-ready-wait-\n");
 	}
 
-/*
+	/*
+	 * The MCU logs ENTER and the first poll snapshots immediately after
+	 * the mailbox write.  Sample the DDR ring head before sending ENTER
+	 * and scan every new entry: checking only the latest entry races
+	 * with the PRE/POST/POLL burst and misses state=2.
+	 */
+	got = false;
+	isp3a_ring = isp3a_ring_map;
+	if (!isp3a_ring) {
+		isp3a_ring = ioremap(0x01660000, 0x10000);
+		isp3a_ring_map = isp3a_ring;
+	}
+	if (isp3a_ring)
+		ring_tail = readl(isp3a_ring + 4);
+
+	/*
 	 * Hand the ISP to the MCU and enter WFI without the PMU FSM.  The
 	 * mailbox only raises A2B_STATUS after the CMD *and* DAT registers are
 	 * written in that order (TRM 27.5); a CMD-only write leaves STATUS=0
@@ -886,27 +917,32 @@ static int rv1106_suspend_enter_alwayson(void)
 	 * the MCU never reaches its poll loop (the ring showed only ready/
 	 * enter, KI-088).  Poll the raw DDR ring instead; no IRQ is raised.
 	 */
-	got = false;
-	isp3a_ring = ioremap(0x01660000, 0x10000);
 	if (isp3a_ring) {
-		u32 ring_head = readl(isp3a_ring + 4);
-
 		for (waited_us = 0; waited_us < 1000000; waited_us += 100) {
 			u32 h = readl(isp3a_ring + 4);
 
-			if (h != ring_head) {
-				u32 idx = (h - 1 + 1024) % 1024;
+			/* The MCU reinitialises the ring head to 0 when its magic
+			 * is lost (cold boot / reset); resync instead of scanning
+			 * a stale tail forever. */
+			if (h < ring_tail)
+				ring_tail = 0;
+			if (h - ring_tail > 1024)
+				ring_tail = h - 1024;
+
+			while (ring_tail != h) {
+				u32 idx = ring_tail % 1024;
 				u32 st = readl(isp3a_ring + 0x20 + idx * 52 + 8);
 
+				ring_tail++;
 				if (st == 2) {
 					got = true;
 					break;
 				}
-				ring_head = h;
 			}
+			if (got)
+				break;
 			rkpm_raw_udelay(100);
 		}
-		iounmap(isp3a_ring);
 	}
 	if (!got) {
 		rkpm_printstr("-ao-stale-\n");
@@ -928,6 +964,7 @@ static int rv1106_suspend_enter_alwayson(void)
 	for (;;) {
 		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
 		gic_irq_en(RV1106_RTC_ALARM_IRQ);
+		gic_irq_set_level(RV1106_RTC_ALARM_IRQ);
 		rkpm_printstr("-ao-wfi-\n");
 		cpu_do_idle();
 		gic_irq_clear_pending(RV1106_RTC_ALARM_IRQ);
