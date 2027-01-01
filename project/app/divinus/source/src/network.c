@@ -17,6 +17,7 @@
 char configured = 0;
 NetInfo netinfo;
 
+static pthread_mutex_t netinfoLock = PTHREAD_MUTEX_INITIALIZER;
 static struct mdnsd *mdns = NULL;
 static pthread_mutex_t mdns_lock = PTHREAD_MUTEX_INITIALIZER;
 static char mdns_name[MDNS_NAME_LEN];
@@ -28,33 +29,84 @@ static int mdns_fail_count = 0;
 static char mdns_fail_addrs[MDNS_MAX_ADDRESSES][INET_ADDRSTRLEN];
 static int mdns_fail_addr_count = 0;
 
-void network_init(void) {
-    if (configured) return;
-
+/* Collects the non-loopback IPv4 interfaces of the moment. */
+static int collect_netinfo(NetInfo *out) {
     struct ifaddrs *ifa, *ifaddr;
-    if (getifaddrs(&ifaddr) == -1) {
-        HAL_DANGER("network", "Failed to get network interfaces!\n");
-        return;
-    }
-
     int count = 0;
+
+    if (!out) return -1;
+    memset(out, 0, sizeof(*out));
+    if (getifaddrs(&ifaddr) == -1)
+        return -1;
+
     for (ifa = ifaddr; ifa; ifa = ifa->ifa_next) {
         if (count >= MDNS_MAX_ADDRESSES) break;
         if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
         if (ifa->ifa_flags & IFF_LOOPBACK) continue;
         struct sockaddr_in *addr = (struct sockaddr_in *)ifa->ifa_addr;
-        snprintf(netinfo.intf[count], sizeof(netinfo.intf[count]), "%s",
+        snprintf(out->intf[count], sizeof(out->intf[count]), "%s",
             ifa->ifa_name);
         inet_ntop(AF_INET, &addr->sin_addr.s_addr,
-            netinfo.ipaddr[count], sizeof(*netinfo.ipaddr));
-        HAL_INFO("network", "Interface %s has address %s\n",
-            netinfo.intf[count], netinfo.ipaddr[count]);
+            out->ipaddr[count], sizeof(*out->ipaddr));
         count++;
     }
-    netinfo.count = (char)count;
+    out->count = (char)count;
     freeifaddrs(ifaddr);
+    return 0;
+}
+
+void network_init(void) {
+    if (configured) return;
+
+    NetInfo fresh;
+    if (collect_netinfo(&fresh) != 0) {
+        HAL_DANGER("network", "Failed to get network interfaces!\n");
+        return;
+    }
+
+    pthread_mutex_lock(&netinfoLock);
+    netinfo = fresh;
+    pthread_mutex_unlock(&netinfoLock);
+    for (int i = 0; i < fresh.count; i++)
+        HAL_INFO("network", "Interface %s has address %s\n",
+            fresh.intf[i], fresh.ipaddr[i]);
 
     configured = 1;
+}
+
+/* Rereads the interface addresses while running, as a DHCP lease can arrive
+ * after startup.  The snapshot is guarded so ONVIF never reads a half-updated
+ * address table. */
+void network_refresh(void) {
+    NetInfo fresh;
+    int changed;
+
+    if (collect_netinfo(&fresh) != 0) {
+        HAL_WARNING("network", "Failed to get network interfaces!\n");
+        return;
+    }
+
+    pthread_mutex_lock(&netinfoLock);
+    changed = fresh.count != netinfo.count ||
+        memcmp(fresh.intf, netinfo.intf, sizeof(fresh.intf)) ||
+        memcmp(fresh.ipaddr, netinfo.ipaddr, sizeof(fresh.ipaddr));
+    if (changed)
+        netinfo = fresh;
+    pthread_mutex_unlock(&netinfoLock);
+
+    if (changed)
+        HAL_INFO("network", "Address changed to %s\n",
+            fresh.count ? fresh.ipaddr[0] : "none");
+}
+
+void network_address(char *address) {
+    if (!address) return;
+    pthread_mutex_lock(&netinfoLock);
+    if (netinfo.count > 0)
+        snprintf(address, INET_ADDRSTRLEN, "%s", netinfo.ipaddr[0]);
+    else
+        address[0] = '\0';
+    pthread_mutex_unlock(&netinfoLock);
 }
 
 int network_start(void) {
@@ -67,7 +119,9 @@ int network_start(void) {
 
     /* No IPv4 is normal at this point in the boot; network_tick() publishes
      * the name as soon as an address shows up. */
-    if (app_config.mdns_enable)
+    char address[INET_ADDRSTRLEN];
+    network_address(address);
+    if (app_config.mdns_enable && !EMPTY(address))
         mdns_start();
 
     return EXIT_SUCCESS;
@@ -344,6 +398,7 @@ void network_tick(void) {
     if (++ticks < MDNS_TICK_SECONDS) return;
     ticks = 0;
 
+    network_refresh();
     pthread_mutex_lock(&mdns_lock);
     if (!app_config.mdns_enable) {
         mdns_stop_locked();

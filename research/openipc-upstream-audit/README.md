@@ -1,0 +1,153 @@
+# Аудит внешних репозиториев OpenIPC/Luckfox: что переносимо в OKO
+
+## Вопрос
+
+Что из свежих изменений `OpenIPC/divinus`, `OpenIPC/linux`
+(`rockchip-rv1106`), `OpenIPC/majestic-webui` и `LuckfoxTECH/luckfox-pico`
+полезно для OKO (Pro Max / SC230AI, divinus, ядро RV1106), что уже есть в
+нашем форке, а что переносить нельзя? Какие процессные правила помогут не
+терять такие изменения в следующих задачах?
+
+## Что это
+
+Аудит от 2026-12-31. Локальный `divinus` — форк `bca1932e` с OKO-патчами;
+upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (48 коммитов
+после пина, 30 открытых PR). `OpenIPC/linux` — ветка `rockchip-rv1106`
+(`8170cfab`, 16 коммитов от базы 5.10.160). `OpenIPC/majestic-webui` `master`
+— `26c4ada` (MIT). `LuckfoxTECH/luckfox-pico` `main` — `9765a709`
+(2026-12-24), уже синхронизирован записью в `CHANGELOG.md`, новых коммитов
+относительно неё нет.
+
+Портирование сделано точечными патчами со ссылками на upstream SHA, без
+обновления `DIVINUS_REV` на `72ba36fc` и без wholesale-переноса форка.
+
+## Выводы для OKO
+
+**Переносимо и уже перенесено (P0 — безопасность/корректность):**
+
+- ONVIF `GetSnapshotUri`/`GetStreamUri` больше не отдают `user:pass` в URL
+  (`ca5f9917`). `/onvif` отвечает до web-auth, поэтому пароль администратора
+  утекал любому клиенту при выключенной ONVIF-аутентификации.
+- OSD-раскрытие ограничено 80 байтами, `getifaddrs`/`/proc/stat` не дают
+  цикл/падение, `unescape_uri` отбрасывает управляющие символы (`%0A` больше
+  не пишет раздел в `divinus.yaml`) (`fdc3d687`).
+- Cross-site guard для `/api` с query/телом и `/exit`: `Sec-Fetch-Site`,
+  `Origin`/`Referer`; curl/NVR без этих заголовков не затронуты
+  (`fdc3d687`, `006560c2`).
+- Очистка `http_headers` перед разбором каждого HTTP-запроса (`8e3875ac`).
+- RTSP: границы `track=`, отсутствие ответа в NULL `FILE` при обрыве без CRLF,
+  полный пул соединений не завершает RTSP-поток, fd закрывается ровно один
+  раз, deadline 1 с для медленного TCP-клиента (`8f38beed`, `006560c2`).
+- ONVIF: `base64_decode` не добавляет лишний байт, `sha1_update` использует
+  всю длину nonce (`771a0341`); namespace-prefix в action (`c71398a1`);
+  разбор WS-Security UsernameToken (`52bd1934`); лимит буфера discovery
+  (`2f5657fe`); запрос без action получает 400 (`1fb80099`);
+  `GET_PARAMETER`/`SET_PARAMETER` отвечают 200 (`d0e0c287`).
+
+**Переносимо и уже перенесено (P1 — функциональность):**
+
+- MJPEG `qfactor` доходит до HAL через `minQual/maxQual` (`218c3d1c`), HTTP API
+  принимает qfactor только 1–99 (`6ed34325`).
+- H.265 SDP описан по RFC 7798 (`sprop-vps/sps/pps`) (`cd1e59c1`).
+- MP4-фрагмент не отправляется/не пишется для пака только с parameter sets
+  (`7f018a90`).
+- Снимок адресов сети под mutex, обновление адресов в работе (DHCP после
+  старта), повторный join WS-Discovery с fallback на свой интерфейс, mDNS не
+  стартует без адреса (`f7a41c54`, `8b3f992e`, `4511067b`).
+- RTCP sender reports с заданным интервалом на interleaved-треках
+  (`b6357a0b`), guards коротких NAL и `memchr` в `nal_find_startcode`
+  (`3c98c2cb`, `4ce22590`), чтение sysfs GPIO (`6d06dbe3`).
+
+**Уже есть / не применимо:**
+
+- `/api/time?ts=`, таймзона и пустой `text=` OSD — локальные OKO-фиксы уже
+  строже upstream (`59ba45f7`, `72ba36fc`, `7842fd86`, PR #109).
+- `mmap` 32-bit offset (`a903df91`) — не переносить вслепую: у нас свой
+  `compat.c` под uClibc hard-float.
+- `OpenIPC/linux` `rockchip-rv1106`: почти всё — OpenIPC-специфика (split NOR,
+  свои платы/сенсоры, USB DTS). `51b339a2` (cap SFC 50/25 МГц) — только
+  A/B-эксперимент для KI-071; `e04a475e` (generic SPI-NAND fallback) не нужен,
+  наш `F35SQA001G` есть в вендорской таблице; `8170cfab` (DT-оверлеи до
+  unflatten) — идея на будущее.
+
+**Отложено (P2 / идеи, без кода в этой итерации):**
+
+- `divinus`: RVE motion (#122), recorder guard (#114), OSD anchors (#111),
+  auth-сессии (#112/#121), issue #95 (откат конфига), T31/AK исправления.
+- `majestic-webui`: memory guard для клипов (связано с KI-006), fallback
+  превью, cookie-сессии/first-run пароль (KI-029), правило «ошибка API ≠
+  факт», уведомления.
+- `OpenIPC/linux`: SFC clock cap (только A/B soak), generic SPI-NAND,
+  built-in DT overlays.
+
+**Процесс:**
+
+- В `AGENTS.md` добавлен §8 с четырьмя репозиториями, триггерами, read-only
+  процедурой и границами; `AGENTS.md` §7 получил `/upstream-check`.
+- `.kilo/command/upstream-check.md` инжектит локальные пины и чек-лист по
+  репозиториям.
+
+## Проверенные факты
+
+- `project/app/divinus/Makefile:15` — `DIVINUS_REV := bca1932e`;
+  `project/app/divinus/README.md` — таблица «Источник и пин».
+- `project/app/divinus/source/src/onvif.c` — URL без credentials, action с
+  prefix, WS-Security через `onvif_xml_value`, discovery с лимитом и retry.
+- `project/app/divinus/source/src/hal/tools.c` — исправленные
+  `base64_decode` и `unescape_uri`.
+- `project/app/divinus/source/src/region.c` — `region_append()` и проверки
+  `getifaddrs`/`/proc/stat`/`strftime`.
+- `project/app/divinus/source/src/server.c` — `cross_site_request()`,
+  `memset(http_headers, ...)`, 400 на ONVIF без action, qfactor 1–99,
+  `gotSlice` для MP4.
+- `project/app/divinus/source/src/rtsp/rtsp.c`,
+  `project/app/divinus/source/src/rtsp/rtp.c`,
+  `project/app/divinus/source/src/rtsp/rtsp.h` — hardening, parameter methods,
+  RFC 7798 SDP, RTCP, fast path NAL.
+- `project/app/divinus/source/src/network.c`, `network.h` — `netinfoLock`,
+  `network_refresh()`, `network_address()`, mDNS только с адресом.
+- `project/app/divinus/source/src/media.c`, `record.c`, `hal/gpio.c` — MJPEG
+  qual, parameter-set-only fragment, sysfs read.
+- `project/app/divinus/tests/{unescape_uri,base64,osd_expand,onvif_action,onvif_auth}_test.c`
+  — новые хостовые тесты.
+
+## Ссылки
+
+- `https://github.com/OpenIPC/divinus` — `ca5f9917`, `fdc3d687`, `006560c2`,
+  `8f38beed`, `8e3875ac`, `771a0341`, `c71398a1`, `52bd1934`, `2f5657fe`,
+  `1fb80099`, `d0e0c287`, `218c3d1c`, `6ed34325`, `cd1e59c1`, `7f018a90`,
+  `f7a41c54`, `8b3f992e`, `4511067b`, `b6357a0b`, `3c98c2cb`, `4ce22590`,
+  `6d06dbe3`.
+- `https://github.com/OpenIPC/linux` (`rockchip-rv1106`) — `51b339a2`,
+  `e04a475e`, `8170cfab`.
+- `https://github.com/OpenIPC/majestic-webui` — идеи WebUI/памяти.
+- `https://github.com/LuckfoxTECH/luckfox-pico` — синхронизация `9765a709`.
+
+## Провенанс снимков
+
+Снимки upstream-файлов не создавались: аудит выполнен по клонам в `/tmp` и
+diff по SHA, в дерево ничего не копировалось. Перенесённые изменения — точечные
+патчи в существующих файлах (см. `project/app/divinus/README.md`, раздел
+«Портированные исправления upstream»).
+
+| Репозиторий | Ветка | HEAD на дату аудита | Лицензия | Дата снятия |
+|---|---|---|---|---|
+| `OpenIPC/divinus` | `master` | `72ba36fc` | MIT | 2026-12-31 |
+| `OpenIPC/linux` | `rockchip-rv1106` | `8170cfab` | GPL-2.0 | 2026-12-31 |
+| `OpenIPC/majestic-webui` | `master` | `26c4ada` | MIT | 2026-12-31 |
+| `LuckfoxTECH/luckfox-pico` | `main` | `9765a709` | проприетарная (вендорский SDK) | 2026-12-31 |
+
+## Как обновить снимок
+
+Снимков нет. Для повторного аудита:
+
+```sh
+git ls-remote https://github.com/OpenIPC/divinus refs/heads/master
+git ls-remote https://github.com/OpenIPC/linux refs/heads/rockchip-rv1106
+git ls-remote https://github.com/OpenIPC/majestic-webui refs/heads/master
+git ls-remote https://github.com/LuckfoxTECH/luckfox-pico refs/heads/main
+```
+
+и сверить новые коммиты после `bca1932e` (divinus), `8170cfab` (linux),
+`26c4ada` (webui) и `9765a709` (luckfox) с нашим деревом по правилам
+`AGENTS.md` §8.

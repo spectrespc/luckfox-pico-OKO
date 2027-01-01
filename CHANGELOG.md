@@ -24,8 +24,89 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ## [Не выпущено]
 
+### Безопасность
+
+- **divinus: портированы P0-исправления `OpenIPC/divinus`.** ONVIF
+  `GetSnapshotUri`/`GetStreamUri` больше не отдают `user:pass` в URL
+  (`ca5f9917`); OSD-раскрытие ограничено 80 байтами, `unescape_uri`
+  отбрасывает управляющие символы (`%0A` не пишет новый раздел в YAML), а
+  `/api` с параметрами/телом и `/exit` защищены cross-site guard по
+  `Sec-Fetch-Site`/`Origin`/`Referer` (`fdc3d687`, `006560c2`); таблица
+  `http_headers` очищается на каждый запрос (`8e3875ac`); RTSP проверяет
+  границы `track=`, не отвечает в NULL `FILE` при обрыве без CRLF, переживает
+  полный пул соединений и закрывает fd один раз, а медленный TCP-клиент
+  ограничен deadline 1 с (`8f38beed`, `006560c2`); исправлены
+  `base64_decode`/длина nonce, namespace-prefix ONVIF action,
+  WS-Security UsernameToken, лимит буфера discovery, ответ 400 на ONVIF без
+  action и `GET_PARAMETER`/`SET_PARAMETER` (`771a0341`, `c71398a1`,
+  `52bd1934`, `2f5657fe`, `1fb80099`, `d0e0c287`).
+- **divinus: P0 fixes ported from `OpenIPC/divinus`.** The ONVIF
+  `GetSnapshotUri`/`GetStreamUri` responses no longer carry `user:pass` in the
+  URL (`ca5f9917`); OSD expansion is bounded to 80 bytes, `unescape_uri` drops
+  control characters so `%0A` cannot add a YAML section, and `/api` requests
+  with a query/body plus `/exit` are guarded against cross-site requests using
+  `Sec-Fetch-Site`/`Origin`/`Referer` (`fdc3d687`, `006560c2`); `http_headers`
+  is cleared for every request (`8e3875ac`); RTSP bounds-checks `track=`, does
+  not answer a NULL `FILE` after a missing CRLF, survives a full connection
+  pool, closes an fd once, and caps a stalled TCP reader at 1 s (`8f38beed`,
+  `006560c2`); `base64_decode`/nonce length, namespace-prefixed ONVIF actions,
+  WS-Security UsernameToken parsing, the discovery buffer limit, a 400 answer
+  for ONVIF without an action and `GET_PARAMETER`/`SET_PARAMETER` are fixed
+  (`771a0341`, `c71398a1`, `52bd1934`, `2f5657fe`, `1fb80099`, `d0e0c287`).
+
+### Исправлено
+
+- **divinus: портированы P1-исправления `OpenIPC/divinus`.** MJPEG `qfactor`
+  передаётся в `hal_vidconfig.minQual/maxQual` (`218c3d1c`), HTTP API принимает
+  qfactor только 1–99 (`6ed34325`); H.265 SDP описывается по RFC 7798
+  (`cd1e59c1`); MP4-фрагменты не пишутся/не отправляются для пака только с
+  parameter sets (`7f018a90`); снимок адресов сети защищён мьютексом,
+  обновляется при DHCP после старта, WS-Discovery повторяет join с fallback на
+  свой интерфейс, mDNS не стартует без адреса (`f7a41c54`, `8b3f992e`,
+  `4511067b`); RTCP sender reports идут с интервалом на interleaved-треках
+  (`b6357a0b`), добавлены guards коротких NAL и `memchr` в
+  `nal_find_startcode` (`3c98c2cb`, `4ce22590`), исправлено чтение sysfs GPIO
+  (`6d06dbe3`).
+- **divinus: P1 fixes ported from `OpenIPC/divinus`.** MJPEG `qfactor` now
+  reaches `hal_vidconfig.minQual/maxQual` (`218c3d1c`) and the HTTP API accepts
+  only 1–99 (`6ed34325`); H.265 SDP follows RFC 7798 (`cd1e59c1`); MP4
+  fragments are skipped for parameter-set-only packs (`7f018a90`); the network
+  address snapshot is mutex-protected and refreshed for a post-boot DHCP lease,
+  WS-Discovery retries the join with a local-interface fallback, and mDNS is
+  not started without an address (`f7a41c54`, `8b3f992e`, `4511067b`); RTCP
+  sender reports keep their interval on interleaved tracks (`b6357a0b`),
+  short-NAL guards and `memchr` in `nal_find_startcode` are added
+  (`3c98c2cb`, `4ce22590`), and sysfs GPIO reads are fixed (`6d06dbe3`).
+
 ### Добавлено
 
+- **Правило сверки с внешними репозиториями и команда `/upstream-check`.**
+  В `AGENTS.md` добавлен §8: список `OpenIPC/divinus`, `OpenIPC/linux`
+  (`rockchip-rv1106`), `OpenIPC/majestic-webui`, `LuckfoxTECH/luckfox-pico`,
+  триггеры проверки, read-only процедура сверки пинов и границы переноса;
+  `.kilo/command/upstream-check.md` инжектит текущие пины (`DIVINUS_REV`,
+  таблицу `project/app/divinus/README.md`, запись `9765a709` в `CHANGELOG.md`,
+  версию ядра) и чек-лист по четырём репозиториям.
+- **External-repository check rule and `/upstream-check` command.**
+  `AGENTS.md` gains §8: the list of `OpenIPC/divinus`, `OpenIPC/linux`
+  (`rockchip-rv1106`), `OpenIPC/majestic-webui`, `LuckfoxTECH/luckfox-pico`,
+  check triggers, the read-only pin-comparison procedure and porting
+  boundaries; `.kilo/command/upstream-check.md` injects the current pins
+  (`DIVINUS_REV`, the `project/app/divinus/README.md` table, the `9765a709`
+  sync entry in `CHANGELOG.md`, kernel version) and a checklist for all four
+  repositories.
+- **`research/openipc-upstream-audit` и host-тесты divinus.** Новая тема
+  фиксирует аудит четырёх репозиториев, перенесённые P0/P1 SHA, отложенные
+  P2-идеи и границы. Добавлены тесты
+  `tests/{unescape_uri,base64,osd_expand,onvif_action,onvif_auth}_test.c`
+  (не входят в сборку пакета); полный список — в
+  `project/app/divinus/README.md`.
+- **`research/openipc-upstream-audit` and divinus host tests.** The new
+  topic records the four-repository audit, the ported P0/P1 SHAs, the deferred
+  P2 ideas and the boundaries. Added
+  `tests/{unescape_uri,base64,osd_expand,onvif_action,onvif_auth}_test.c`
+  (not part of the package build); the full list is in
+  `project/app/divinus/README.md`.
 - **`bench/live_video_check.py`: живая перенастройка VENC без обрыва RTSP.**
   Одна PyAV-сессия на всё испытание; `--mode rc` меняет bitrate/GOP/RC/FPS
   через `/api/mp4` и `/api/substream`, `--mode res` — размер при

@@ -706,47 +706,56 @@ char any_http_audio(void) {
  * VPS/SPS/PPS.  The recorder already splits the payload with nal_split();
  * the HTTP MP4 preview must do the same, otherwise the moov header never
  * gets built and /video.mp4 sends an empty chunk and closes. */
-static void feed_mp4_nal(const unsigned char *data, size_t len,
+static char feed_mp4_nal(const unsigned char *data, size_t len,
     unsigned int type, char isH265, char anyClient) {
-    if (!data || !len) return;
+    if (!data || !len) return 0;
 
     if (isH265) {
         switch (type) {
             case NalUnitType_VPS_HEVC:
                 mp4_set_vps((const char *)data, (uint32_t)len);
-                return;
+                return 0;
             case NalUnitType_SPS_HEVC:
                 mp4_set_sps((const char *)data, (uint32_t)len, 1);
-                return;
+                return 0;
             case NalUnitType_PPS_HEVC:
                 mp4_set_pps((const char *)data, (uint32_t)len, 1);
-                return;
+                return 0;
             default:
                 break;
         }
-        if (!anyClient) return;
-        if (type == 19 || type == 20)       /* IDR_W_RADL / IDR_N_LP */
+        if (!anyClient) return 0;
+        if (type == 19 || type == 20) {     /* IDR_W_RADL / IDR_N_LP */
             mp4_set_slice((const char *)data, (uint32_t)len, 1);
-        else if (type <= 9)                 /* TRAIL/TSA/STSA... */
+            return 1;
+        }
+        if (type <= 9) {                    /* TRAIL/TSA/STSA... */
             mp4_set_slice((const char *)data, (uint32_t)len, 0);
-        return;
+            return 1;
+        }
+        return 0;
     }
 
     switch (type) {
         case NalUnitType_SPS:
             mp4_set_sps((const char *)data, (uint32_t)len, 0);
-            return;
+            return 0;
         case NalUnitType_PPS:
             mp4_set_pps((const char *)data, (uint32_t)len, 0);
-            return;
+            return 0;
         default:
             break;
     }
-    if (!anyClient) return;
-    if (type == NalUnitType_CodedSliceIdr || type == NalUnitType_CodedSliceAux)
+    if (!anyClient) return 0;
+    if (type == NalUnitType_CodedSliceIdr || type == NalUnitType_CodedSliceAux) {
         mp4_set_slice((const char *)data, (uint32_t)len, 1);
-    else if (type == NalUnitType_CodedSliceNonIdr)
+        return 1;
+    }
+    if (type == NalUnitType_CodedSliceNonIdr) {
         mp4_set_slice((const char *)data, (uint32_t)len, 0);
+        return 1;
+    }
+    return 0;
 }
 
 void send_mp4_to_client(char index, hal_vidstream *stream, char isH265) {
@@ -768,15 +777,19 @@ void send_mp4_to_client(char index, hal_vidstream *stream, char isH265) {
         if (plat == HAL_PLATFORM_AK)
             mp4_set_timestamp(pack->timestamp);
 
+        /* A pack that carries only parameter sets makes no new fragment;
+         * sending then would repeat the previous frame and its audio. */
+        char gotSlice = 0;
         unsigned char *nalptr = pack_data;
         size_t single_len = 0;
         while (nal_split(pack_data, &nalptr, &single_len, pack_len) == 0) {
             if (!single_len) continue;
             unsigned int type = isH265 ?
                 ((nalptr[0] >> 1) & 0x3F) : (nalptr[0] & 0x1F);
-            feed_mp4_nal(nalptr, single_len, type, isH265, anyClient);
+            if (feed_mp4_nal(nalptr, single_len, type, isH265, anyClient))
+                gotSlice = 1;
         }
-        if (!anyClient) continue;
+        if (!anyClient || !gotSlice) continue;
 
         static enum BufError err;
         char len_buf[50];
@@ -1046,6 +1059,17 @@ char *request_header(const char *name) {
 http_header_t *request_headers(void) { return http_headers; }
 
 
+/* Does Origin, or failing that Referer, name a host other than the one this
+   request was sent to? "null" -- a sandboxed frame, a file: page -- has no
+   "://" and counts as another host. */
+static bool names_another_host(const char *from, const char *host) {
+    const char *p = strstr(from, "://");
+    if (!p) return true;
+    p += 3;
+    size_t n = strcspn(p, "/?#");
+    return !host || strlen(host) != n || strncasecmp(p, host, n);
+}
+
 /* ---------------------------------------------------------------------------
  * Streamed update upload.
  *
@@ -1084,6 +1108,26 @@ static int raw_header(const char *block, int len, const char *name,
         p = end + 2;
     }
     return -1;
+}
+
+/* The streamed upload path bypasses parse_request(), so it needs its own
+ * cross-site check on the raw header block. */
+static bool raw_cross_site_request(const char *block, int len)
+{
+    char site[64], from[512], host[256];
+
+    if (!raw_header(block, len, "Sec-Fetch-Site", site, sizeof(site))) {
+        if (!strcmp(site, "same-origin") || !strcmp(site, "none"))
+            return false;
+        if (strcmp(site, "same-site"))
+            return true;
+    }
+    if (raw_header(block, len, "Origin", from, sizeof(from)) &&
+        raw_header(block, len, "Referer", from, sizeof(from)))
+        return false;
+    if (raw_header(block, len, "Host", host, sizeof(host)))
+        host[0] = '\0';
+    return names_another_host(from, host[0] ? host : NULL);
 }
 
 static bool is_update_upload_request(const char *block, int len)
@@ -1141,6 +1185,11 @@ static int begin_update_upload(http_request_t *req)
         reply_status_json(req->clntFd, 401,
             "{\"error\":\"forbidden\",\"reason\":\"authentication is required\","
             "\"hint\":\"reload the page and sign in\"}");
+        return -1;
+    }
+    if (raw_cross_site_request(req->input, req->header_len)) {
+        reply_status_json(req->clntFd, 403,
+            "{\"error\":\"forbidden\",\"reason\":\"cross-site request\"}");
         return -1;
     }
     if (req->paysize <= 0) {
@@ -1245,6 +1294,8 @@ void parse_request(http_request_t *req) {
         return;
     }
 
+    /* Entries from the previous request still point into its freed buffer */
+    memset(http_headers, 0, sizeof(http_headers));
     http_header_t *h = http_headers;
     while (h < http_headers + 16) {
         char *k, *v, *e;
@@ -1462,6 +1513,28 @@ static const char *aiisp_mode_name(unsigned int mode)
         (mode == HAL_AIISP_AUTO ? "auto" : "on");
 }
 
+/* Was this request made by another site's page? Every setting and command is
+   a GET with parameters (/api/...?key=value, /api/cmd?save, /exit), which a
+   page anywhere can send with an <img> or a link, and a browser attaches the
+   Basic credentials it holds to it -- so a page on the internet could
+   reconfigure a camera on its visitor's LAN, or point its stream elsewhere.
+   Fetch Metadata says where the request came from when the browser sends it;
+   Origin or Referer when it does not. Clients that send none of these (curl,
+   scripts, an NVR) are unaffected. */
+static bool cross_site_request(void) {
+    const char *site = request_header("Sec-Fetch-Site");
+    /* same-origin and none (typed, bookmarked) are settled here. same-site is
+       not: another port on the camera's own address is the same site, so it
+       still has to name this host below. */
+    if (site && (!strcmp(site, "same-origin") || !strcmp(site, "none")))
+        return false;
+    if (site && strcmp(site, "same-site"))
+        return true;
+    const char *from = request_header("Origin");
+    if (!from) from = request_header("Referer");
+    return from && names_another_host(from, request_header("Host"));
+}
+
 void respond_request(http_request_t *req) {
     char response[8192] = {0};
     int respLen = 0;
@@ -1483,7 +1556,12 @@ void respond_request(http_request_t *req) {
         }
 
         char *action = onvif_extract_soap_action(req->payload);
-        HAL_INFO("onvif", "\x1b[32mAction: %s\x1b[0m\n", action);
+        HAL_INFO("onvif", "\x1b[32mAction: %s\x1b[0m\n",
+            action ? action : "(none)");
+        if (!action) {
+            send_http_error(req->clntFd, 400);
+            return;
+        }
         respLen = sizeof(response);
 
         if (app_config.onvif_enable_auth && !onvif_is_preauth_action(action) &&
@@ -1565,6 +1643,15 @@ void respond_request(http_request_t *req) {
                 return;
             }
         }
+    }
+
+    /* Any /api/ request that can change something: parameters in the query,
+       or a body (/api/osd/N takes an image as a multipart POST with none). */
+    if ((EQUALS(req->uri, "/exit") ||
+        (STARTS_WITH(req->uri, "/api/") &&
+         (req->query || !EQUALS(req->method, "GET")))) && cross_site_request()) {
+        send_http_error(req->clntFd, 403);
+        return;
     }
 
     if (EQUALS(req->uri, "/exit")) {
@@ -1707,9 +1794,9 @@ void respond_request(http_request_t *req) {
                             task->height = result;
                     }
                     else if (EQUALS(key, "qfactor")) {
-                        short result = strtol(value, &remain, 10);
-                        if (remain != value)
-                            task->qfactor = result;
+                        long result;
+                        if (parse_ranged(value, 1, 99, &result))
+                            task->qfactor = (uint8_t)result;
                     }
                     else if (EQUALS(key, "color2gray") || EQUALS(key, "gray")) {
                         if (EQUALS_CASE(value, "true") || EQUALS(value, "1"))
@@ -2211,9 +2298,9 @@ void respond_request(http_request_t *req) {
                     if (remain != value)
                         app_config.jpeg_height = result;
                 } else if (EQUALS(key, "qfactor")) {
-                    short result = strtol(value, &remain, 10);
-                    if (remain != value)
-                        app_config.jpeg_qfactor = result;
+                    long result;
+                    if (parse_ranged(value, 1, 99, &result))
+                        app_config.jpeg_qfactor = (unsigned int)result;
                 }
             }
 
@@ -2264,9 +2351,9 @@ void respond_request(http_request_t *req) {
                     if (remain != value)
                         app_config.mjpeg_bitrate = result;
                 } else if (EQUALS(key, "qfactor")) {
-                    short result = strtol(value, &remain, 10);
-                    if (remain != value)
-                        app_config.mjpeg_qfactor = result;
+                    long result;
+                    if (parse_ranged(value, 1, 99, &result))
+                        app_config.mjpeg_qfactor = (unsigned int)result;
                 } else if (EQUALS(key, "mode")) {
                     if (EQUALS_CASE(value, "CBR"))
                         app_config.mjpeg_mode = HAL_VIDMODE_CBR;

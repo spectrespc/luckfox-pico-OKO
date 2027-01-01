@@ -287,46 +287,50 @@ static bool record_write_locked(const void *data, size_t len) {
 /* Feeds one Annex B NAL payload to the MP4 muxer.  The H.265 branch is
  * explicit because the vendor pack metadata exposes the whole access unit as
  * a single NAL for HEVC (see rk_video_thread), so the caller splits it first. */
-static void record_feed_payload(const char *payload, unsigned int payload_len,
+static bool record_feed_payload(const char *payload, unsigned int payload_len,
     unsigned int type, char isH265) {
-    if (!payload || !payload_len) return;
+    if (!payload || !payload_len) return false;
 
     if (isH265) {
         switch (type) {
             case NalUnitType_VPS_HEVC:
                 mp4_set_vps(payload, payload_len);
-                break;
+                return false;
             case NalUnitType_SPS_HEVC:
                 mp4_set_sps(payload, payload_len, 1);
-                break;
+                return false;
             case NalUnitType_PPS_HEVC:
                 mp4_set_pps(payload, payload_len, 1);
-                break;
+                return false;
             default:
-                if (type == 19 || type == 20)       /* IDR_W_RADL / IDR_N_LP */
+                if (type == 19 || type == 20) {     /* IDR_W_RADL / IDR_N_LP */
                     mp4_set_slice(payload, payload_len, 1);
-                else if (type <= 9)                 /* TRAIL/TSA/STSA... */
+                    return true;
+                }
+                if (type <= 9) {                    /* TRAIL/TSA/STSA... */
                     mp4_set_slice(payload, payload_len, 0);
-                break;
+                    return true;
+                }
+                return false;
         }
-        return;
     }
 
     switch (type) {
         case NalUnitType_SPS:
             mp4_set_sps(payload, payload_len, 0);
-            break;
+            return false;
         case NalUnitType_PPS:
             mp4_set_pps(payload, payload_len, 0);
-            break;
+            return false;
         case NalUnitType_CodedSliceIdr:
+        case NalUnitType_CodedSliceAux:
             mp4_set_slice(payload, payload_len, 1);
-            break;
+            return true;
         case NalUnitType_CodedSliceNonIdr:
             mp4_set_slice(payload, payload_len, 0);
-            break;
+            return true;
         default:
-            break;
+            return false;
     }
 }
 
@@ -539,14 +543,20 @@ void record_ingest_stream(hal_vidstream *stream, char isH265) {
 
         /* The H.265 pack metadata is a single entry for the whole access
          * unit, so split the Annex B buffer here for both codecs. */
+        bool gotSlice = false;
         unsigned char *nalptr = pack_data;
         size_t single_len = 0;
         while (nal_split(pack_data, &nalptr, &single_len, pack_len) == 0) {
             if (!single_len) continue;
             unsigned int type = isH265 ?
                 ((nalptr[0] >> 1) & 0x3F) : (nalptr[0] & 0x1F);
-            record_feed_payload((const char *)nalptr, single_len, type, isH265);
+            if (record_feed_payload((const char *)nalptr, single_len, type, isH265))
+                gotSlice = true;
         }
+
+        /* A pack that carries only parameter sets makes no new fragment;
+         * writing then would repeat the previous frame and its audio. */
+        if (!gotSlice) continue;
 
         if (!record_emit_fragment_locked()) {
             HAL_DANGER("record", "Stopping recording after a write failure!\n");

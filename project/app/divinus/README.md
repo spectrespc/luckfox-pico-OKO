@@ -34,6 +34,14 @@
 - `tests/venc_rate_test.c` — хостовый тест карты `hal_vidconfig → rk_venc_rate`
   для live-смены GOP/bitrate/RC/FPS (`source/src/hal/plus/rk_venc_rate.c`;
   не входит в сборку пакета).
+- `tests/unescape_uri_test.c`, `tests/base64_test.c` — хостовые тесты
+  `hal/tools.c`: percent-декодирование с отбрасыванием управляющих символов и
+  base64 с корректным хвостом (нужны для WS-Security ONVIF).
+- `tests/osd_expand_test.c` — хостовый тест ограниченного раскрытия OSD
+  (`region.c`, ASan).
+- `tests/onvif_action_test.c`, `tests/onvif_auth_test.c` — хостовые тесты
+  разбора ONVIF action с namespace-prefix и WS-UsernameToken (PasswordText и
+  PasswordDigest).
 - `source/src/analytics/` — OKO-модуль NPU-аналитики (`yolo.c`,
   `yolo_postprocess.c`, `models.c`).
 - `source/` — вендорские исходники без `.git`; `build.sh` и `remote.sh` upstream не
@@ -519,6 +527,31 @@ FAT32 microSD.
 описание параметров — `source/doc/endpoints.md`, раздел `/api/sleep`.
 `fast_resume=aiq` (парковка AIQ + drain VI) остаётся экспериментальным и на
 текущем media даёт `mipi-csi2-hw ERR` (KI-072).
+
+## Портированные исправления upstream (2026-12-31)
+
+Точечно, без обновления `DIVINUS_REV` и без wholesale-переноса форка, портированы
+исправления из `OpenIPC/divinus` (база `bca1932e`, upstream `72ba36fc`):
+
+- безопасность ONVIF/HTTP/RTSP: URI без credentials (`ca5f9917`), ограниченное
+  раскрытие OSD и контрольные символы в `unescape_uri` (`fdc3d687`), cross-site
+  guard и deadline для медленного RTSP-клиента (`fdc3d687`, `006560c2`), очистка
+  `http_headers` на каждый запрос (`8e3875ac`), границы `track=`, обрыв без CRLF,
+  полный пул соединений и закрытие fd (`8f38beed`, `006560c2`), `GET_PARAMETER`/
+  `SET_PARAMETER` (`d0e0c287`);
+- ONVIF: `base64_decode` и длина nonce (`771a0341`), namespace-prefix action
+  (`c71398a1`), WS-Security UsernameToken (`52bd1934`), лимит буфера discovery
+  (`2f5657fe`), запрос без action (`1fb80099`), snapshot/stream без пароля в URL
+  (`ca5f9917`);
+- сеть/медиа: MJPEG `qfactor` в `hal_vidconfig.minQual/maxQual` (`218c3d1c`),
+  диапазон qfactor 1–99 в HTTP API (`6ed34325`), H.265 SDP по RFC 7798
+  (`cd1e59c1`), пропуск MP4-фрагментов только с parameter sets (`7f018a90`),
+  снимок адресов под mutex и повторный join WS-Discovery (`f7a41c54`,
+  `8b3f992e`, `4511067b`), интервал RTCP на interleaved-треках (`b6357a0b`),
+  guards коротких NAL и `memchr` (`3c98c2cb`, `4ce22590`), чтение sysfs GPIO
+  (`6d06dbe3`).
+
+Проверка: кросс-сборка `project/app/divinus` и хостовые тесты из списка выше.
 
 ## Правила обновления
 

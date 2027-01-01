@@ -111,6 +111,10 @@ SDK. Это read-only файлы: **никогда не редактироват
   с железом, прошивкой и сетью. Команда закреплена за агентом `code` (`agent: code`).
 - `/docs-check` — сверка `STRUCTURE.md`, `INIT_ORDER.md`, `TESTBENCH.md` с фактическим
   состоянием репозитория. Команда закреплена за агентом `code` (`agent: code`).
+- `/upstream-check` — сверка локальных пинов и пересечений с внешними
+  репозиториями `OpenIPC/divinus`, `OpenIPC/linux` (`rockchip-rv1106`),
+  `OpenIPC/majestic-webui`, `LuckfoxTECH/luckfox-pico` (§8). Команда
+  закреплена за агентом `code` (`agent: code`).
 - Skill `oko-docs` — детальный workflow: классификация задачи, обязательные разделы,
   процедура сверки и обновления.
 - Новые команды проекта размещать в `.kilo/command/`, skills — в `.kilo/skills/`;
@@ -169,3 +173,56 @@ SDK. Это read-only файлы: **никогда не редактироват
   не коммитятся.
 - Новый скрипт или смена путей/аргументов — вместе с правкой `bench/README.md`,
   `TESTBENCH.md` (если меняется порядок работы на стенде) и записью в `CHANGELOG.md`.
+
+## 8. Внешние источники и сообщества
+
+Перед проектированием и правками в соответствующих областях сверяйся с
+community-репозиториями: в них уже могут быть исправления и идеи для той же
+задачи. Это справочник, а не готовый код для копирования.
+
+| Репозиторий | Ветка | Для чего сверяться |
+|---|---|---|
+| [`OpenIPC/divinus`](https://github.com/OpenIPC/divinus) | `master` | upstream OKO-стримера: ONVIF, RTSP, OSD, WebUI, запись, сеть, безопасность |
+| [`OpenIPC/linux`](https://github.com/OpenIPC/linux) | `rockchip-rv1106` | патчи ядра RV1106: MTD/SPI-NAND/SFC, DTS, PM, драйверы |
+| [`OpenIPC/majestic-webui`](https://github.com/OpenIPC/majestic-webui) | `master` | UX/инженерные идеи WebUI: сессии, fallback превью, guard'ы памяти |
+| [`LuckfoxTECH/luckfox-pico`](https://github.com/LuckfoxTECH/luckfox-pico) | `main` | вендорский SDK: платы, сенсоры, BoardConfig, U-Boot/ядро, пакеты |
+
+**Триггеры проверки:**
+
+- задачи по `project/app/divinus`, WebUI/`res/index.html`, RTSP/ONVIF/HTTP,
+  OSD, записи и медиа — `OpenIPC/divinus` и `OpenIPC/majestic-webui`;
+- задачи по ядру, MTD/SPI-NAND/SFC, DTS, PM/suspend — `OpenIPC/linux`
+  (`rockchip-rv1106`) и `LuckfoxTECH/luckfox-pico`;
+- задачи по SDK, плате, `BoardConfig`, U-Boot, сборке — `LuckfoxTECH/luckfox-pico`
+  и при необходимости `OpenIPC/linux`;
+- разбор KI и вопросы «нужно сделать с нуля» — все четыре репозитория.
+
+**Процедура (только чтение):**
+
+1. Сверь локальный пин с upstream: `DIVINUS_REV` в
+   `project/app/divinus/Makefile`, таблицу «Источник и пин» в
+   `project/app/divinus/README.md`, запись о синхронизации
+   `LuckfoxTECH/luckfox-pico` в `CHANGELOG.md` и версию ядра
+   `sysdrv/source/kernel/Makefile`. Для `OpenIPC/linux` и `majestic-webui`
+   фиксируй ветку и HEAD на дату проверки.
+2. Получи список новых коммитов и PR: `git ls-remote`, `gh pr list`/`gh issue
+   list` или atom-лента GitHub, если `gh` недоступен. Для разбора коммита
+   склонируй/подтяни репозиторий в `/tmp` (не в рабочее дерево) либо открой
+   diff по SHA.
+3. Сопоставь кандидат с нашим деревом (`grep`/`git diff`): совпадают ли
+   строки и API, не конфликтует ли с OKO-патчами, нет ли уже своего фикса.
+4. Переноси точечно: патч/серия патчей со ссылкой на upstream SHA в
+   описании изменения, без rebase и без wholesale-обновления всего форка.
+
+**Запись результата:** для KI/задачи укажи upstream SHA, статус
+(перенесено/не применимо/отложено) и проверку. Если тема требует длительного
+хранения выводов — оформи подпапку `research/<тема>/` по правилам
+`research/README.md`. Изменение поведения, сборки или состава — запись в
+`CHANGELOG.md` → `[Не выпущено]`.
+
+**Границы:** репозитории — справочник, не источник истины для локального
+кода; не копировать вслепую (OpenIPC-специфика может не подходить для Pro Max /
+SC230AI); проверять лицензию (MIT/совместимость) и обязательно собирать и
+проверять нашим деревом (сборка, host-тесты, стенд). Вендорские
+`README.md`/`README_CN.md`/`UPDATE_LOG*.md` не редактировать даже по мотивам
+upstream.

@@ -47,14 +47,30 @@ static inline void __wait_out(int fd)
     poll(&p, 1, 100);
 }
 
+/* How long one flush may take, in ms. This runs on the encoder's path with
+ * the client's write lock held: waiting for ever, as it did, let one client
+ * that stopped reading (a zero TCP window) freeze video for every viewer. A
+ * deadline rather than a count of idle waits, so a client that reads a few
+ * bytes now and then cannot hold it either. */
+#define __TCP_FLUSH_DEADLINE_MS 1000
+
 static int __tcp_flush(struct connection_item_t *con)
 {
-    unsigned int sent = 0;
+    unsigned int sent = 0, start = millis();
     while (sent < con->tx_len) {
         int r = send(con->client_fd, con->tx_buf + sent, con->tx_len - sent, 0);
+        int stalled = r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
         if (r > 0) sent += r;
-        else if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { __wait_out(con->client_fd); }
-        else { con->tx_len = 0; return FAILURE; }
+        if ((r > 0 || stalled) && millis() - start < __TCP_FLUSH_DEADLINE_MS) {
+            if (stalled) __wait_out(con->client_fd);
+        } else {
+            /* Hand it to the RTSP thread, which sees EOF and tears the
+               connection down the usual way, rather than freeing it here. */
+            if (r >= 0 || stalled)
+                shutdown(con->client_fd, SHUT_RDWR);
+            con->tx_len = 0;
+            return FAILURE;
+        }
     }
     con->tx_len = 0;
     return SUCCESS;
@@ -82,6 +98,8 @@ static int __tcp_flush_each(struct list_t *e, void *v)
 
 static inline int __transfer_nal_h26x(struct list_head_t *trans_list, unsigned char *nalptr, size_t nalsize, char isH265)
 {
+    if (nalsize < 4) return SUCCESS;
+
     struct nal_rtp_t rtp;
     unsigned int nri = isH265 ? (nalptr[0] & 0x81) : (nalptr[0] & 0x60);
     unsigned int pt  = isH265 ? (nalptr[0] >> 1 & 0x3F) : (nalptr[0] & 0x1F);
@@ -96,8 +114,6 @@ static inline int __transfer_nal_h26x(struct list_head_t *trans_list, unsigned c
     p_header->x = 0;
     p_header->cc = 0;
     p_header->pt = 96 & 0x7F;
-
-    if (nalsize < 4) return SUCCESS;
 
     if (nalsize <= __RTP_MAXPAYLOADSIZE) {
         /* single packet */
@@ -470,6 +486,11 @@ static inline int __rtcp_poll(struct list_t *e, void *v)
     list_upcast(trans, e);
     MUST(con = trans->con, return FAILURE);
 
+    /* A client that set up only one track gets no report for the other;
+     * counting its tick from 0 to -1 failed the postcondition below. */
+    if (!con->trans[*track_id].server_port_rtp && !con->trans[*track_id].is_tcp)
+        return SUCCESS;
+
     if ((con->trans[*track_id].rtcp_tick)-- == 0) {
         ASSERT(__rtcp_send_sr(con, *track_id) == SUCCESS, return FAILURE);
 
@@ -537,6 +558,22 @@ int rtp_send_h26x(rtsp_handle h, int stream_id, hal_vidstream *stream, char isH2
         for (int i = 0; i < stream->count; i++) {
             unsigned char *data = stream->pack[i].data + stream->pack[i].offset;
             size_t length = stream->pack[i].length - stream->pack[i].offset;
+
+            /* Fast path: HALs delivering one Annex-B NAL per pack (e.g. Hisi/Goke)
+             * expose uncached DMA buffers; avoid scanning the full payload byte-by-byte. */
+            size_t sc = 0;
+            if (stream->pack[i].naluCnt == 1 && length >= 4 && data[0] == 0 && data[1] == 0) {
+                if (data[2] == 1)
+                    sc = 3;
+                else if (data[2] == 0 && data[3] == 1)
+                    sc = 4;
+            }
+            if (sc > 0) {
+                if (length - sc >= 4)
+                    ASSERT(__transfer_nal_h26x(&(trans.list_head), data + sc, length - sc, s->isH265) == SUCCESS, goto error);
+                continue;
+            }
+
             unsigned char *nalptr = data;
             size_t single_len = 0;
             while (nal_split(data, &nalptr, &single_len, length) == SUCCESS) {

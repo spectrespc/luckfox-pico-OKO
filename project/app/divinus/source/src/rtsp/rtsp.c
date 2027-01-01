@@ -25,6 +25,8 @@ extern void request_idr(int channel);
  *              PRIVATE DEFINITIONS
  ******************************************************************************/
 #define __STR_OPTIONS  "OPTIONS"
+#define __STR_GETPARAM "GET_PARAMETER"
+#define __STR_SETPARAM "SET_PARAMETER"
 #define __STR_AUTH "AUTHORIZATION"
 #define __STR_CSEQ  "CSEQ"
 #define __STR_DESCRIBE  "DESCRIBE"
@@ -60,6 +62,7 @@ static inline int __bind_tcp(unsigned short port);
 
 static void __method_auth(struct connection_item_t *p, rtsp_handle h);
 static void __method_options(struct connection_item_t *p, rtsp_handle h);
+static void __method_parameter(struct connection_item_t *p, rtsp_handle h);
 static void __method_describe(struct connection_item_t *p, rtsp_handle h);
 static void __method_setup(struct connection_item_t *p, rtsp_handle h);
 static void __method_play(struct connection_item_t *p, rtsp_handle h);
@@ -160,7 +163,18 @@ static void __method_options(struct connection_item_t *p, rtsp_handle h)
 {
     __rtsp_write(p, "RTSP/1.0 200 OK\r\n"
             "CSeq: %d\r\n"
-            "Public: OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE\r\n"
+            "Public: OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE, "
+            "GET_PARAMETER, SET_PARAMETER\r\n"
+            "\r\n", p->cseq);
+}
+
+/* Clients ping the server with a GET_PARAMETER (or SET_PARAMETER) request to
+   keep the session alive (RFC 2326, 10.8 and 10.9). There are no parameters
+   to report, so an empty 200 OK is the answer. */
+static void __method_parameter(struct connection_item_t *p, rtsp_handle h)
+{
+    __rtsp_write(p, "RTSP/1.0 200 OK\r\n"
+            "CSeq: %d\r\n"
             "\r\n", p->cseq);
 }
 
@@ -212,26 +226,23 @@ static void __method_describe(struct connection_item_t *p, rtsp_handle h)
     }
 
     if (s->isH265 &&
-        s->sprop_vps_b64 && s->sprop_sps_b64 && s->sprop_sps_b16 && s->sprop_pps_b64) {
+        s->sprop_vps_b64 && s->sprop_sps_b64 && s->sprop_pps_b64) {
         DASSERT(s->sprop_vps_b64->result, return);
         DASSERT(s->sprop_sps_b64->result, return);
-        DASSERT(s->sprop_sps_b16->result, return);
         DASSERT(s->sprop_pps_b64->result, return);
 
         DBG("VPS BASE64:%s\n", s->sprop_vps_b64->result);
         DBG("SPS BASE64:%s\n", s->sprop_sps_b64->result);
-        DBG("SPS BASE16:%s\n", s->sprop_sps_b16->result);
         DBG("PPS BASE64:%s\n", s->sprop_pps_b64->result);
 
         snprintf(sdp, __RTSP_TCP_BUF_SIZE- 1,
                 "%sm=video 0 RTP/AVP 96\r\n"
                 "a=control:track=0\r\n"
                 "a=rtpmap:96 H265/90000\r\n"
-                "a=fmtp:96 profile-level-id=%s;"
-                " packetization-mode=1;"
-                " sprop-parameter-sets=%s,%s,%s;%s",
+                "a=fmtp:96 sprop-vps=%s;"
+                " sprop-sps=%s;"
+                " sprop-pps=%s;%s",
                 baseRtp,
-                s->sprop_sps_b16->result,
                 s->sprop_vps_b64->result,
                 s->sprop_sps_b64->result,
                 s->sprop_pps_b64->result,
@@ -359,7 +370,18 @@ static void __method_play(struct connection_item_t *p, rtsp_handle h)
         "\r\n" , p->cseq);
 
     for (int i = 0; i < sizeof(p->trans) / sizeof(*p->trans); i++) {
-        if (!p->trans[i].server_port_rtp) continue;
+        if (!p->trans[i].server_port_rtp) {
+            /* Interleaved (TCP) tracks have no server port but need the same
+             * report interval; left at 0 it sent a sender report with every
+             * RTP packet. The first packet still brings a report at once. */
+            if (p->trans[i].is_tcp) {
+                p->trans[i].rtcp_octet = 0;
+                p->trans[i].rtcp_packet_cnt = 0;
+                p->trans[i].rtcp_tick_org = 150;
+                p->trans[i].rtcp_tick = 0;
+            }
+            continue;
+        }
         p->track_id = i;
 
         ASSERT(__bind_rtcp(p) == SUCCESS, return);
@@ -464,7 +486,7 @@ static int __message_proc_sock(struct list_t *e, void *p)
         con->parser_state = __PARSER_S_INIT;
         con->method = __METHOD_NONE;
 
-        char header = 0, isAuthValid = 0, *tok, *last;
+        char header = 0, isAuthValid = 0, badTrack = 0, *tok, *last;
         unsigned long long session_id;
         /* parse line by line. hereafter parser is switched according to the finite state machine */
         while (__read_line(con, buf)) {
@@ -472,9 +494,19 @@ static int __message_proc_sock(struct list_t *e, void *p)
                 con->track_id = 0;
                 con->stream_id = __stream_from_uri(h, buf);
                 if (SCMP(__STR_OPTIONS, buf))            { con->method = __METHOD_OPTIONS;
+                } else if (SCMP(__STR_GETPARAM, buf) ||
+                           SCMP(__STR_SETPARAM, buf))    { con->method = __METHOD_PARAMETER;
                 } else if (SCMP(__STR_DESCRIBE, buf))    { con->method = __METHOD_DESCRIBE;
                 } else if (SCMP(__STR_SETUP, buf))       { con->method = __METHOD_SETUP;
                     STR_KEY_NUM(buf, "track=", con->track_id);
+                    /* An index into trans[], and the Transport header below
+                       writes through it before auth is decided: an unchecked
+                       track= was a write anywhere past the connection pool. */
+                    if ((unsigned)con->track_id >=
+                        sizeof(con->trans) / sizeof(con->trans[0])) {
+                        con->track_id = 0;
+                        badTrack = 1;
+                    }
                 } else if (SCMP(__STR_PLAY, buf))        { con->method = __METHOD_PLAY;
                 } else if (SCMP(__STR_RECORDING, buf))   { con->method = __METHOD_RECORDING;
                 } else if (SCMP(__STR_PAUSE, buf))       { con->method = __METHOD_PAUSE;
@@ -528,6 +560,21 @@ error:
             __PARSE_ERROR(con);
         }
 
+        /* __read_line ends the loop both at the blank line that closes a
+           request and when the peer is gone -- in which case it has already
+           detached the connection and closed its streams. Answering then
+           wrote to a NULL FILE (a request missing its last CRLF was enough),
+           and an unknown method detached it a second time. */
+        if (con->con_state == __CON_S_DISCONNECTED)
+            return SUCCESS;
+
+        /* After the loop: every header line resets parser_state, so an error
+           recorded on the request line would not survive to here. */
+        if (badTrack) {
+            ERR("track out of range in SETUP\n");
+            con->parser_state = __PARSER_S_ERROR;
+        }
+
         if (con->parser_state == __PARSER_S_ERROR) {
             __method_error(con, h);
         } else {
@@ -536,6 +583,7 @@ error:
             switch (con->method) {
                 case __METHOD_AUTH: __method_auth(con, h); break;
                 case __METHOD_OPTIONS: __method_options(con, h); break;
+                case __METHOD_PARAMETER: __method_parameter(con, h); break;
                 case __METHOD_DESCRIBE: __method_describe(con, h); break;
                 case __METHOD_SETUP: __method_setup(con, h); break;
                 case __METHOD_PLAY: __method_play(con, h); break;
@@ -614,9 +662,13 @@ __connection_list_add(bufpool_handle con_pool, struct list_head_t *head, int fd,
 
     struct connection_item_t *p = NULL;
 
-    ASSERT(bufpool_get_free(con_pool, &p) == SUCCESS, return FAILURE);
-
-    DASSERT(p, return FAILURE);
+    /* Every failure from here on leaves fd closed: a full pool closes it here,
+       and a failed fdopen below through __connection_reset. The caller must
+       not close it again -- by then the number may be another thread's. */
+    if (bufpool_get_free(con_pool, &p) != SUCCESS || !p) {
+        close(fd);
+        return FAILURE;
+    }
 
     DBG("previous fd=%d\n", p->client_fd);
 
@@ -829,9 +881,11 @@ static inline int __accept_proc_sock(rtsp_handle h, int server_fd, struct sock_s
                 setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sz, sizeof(sz));
         }
 
-        /* update connection-list exclusively */
-        ASSERT(__connection_list_add(h->con_pool, &h->con_list, fd, from_addr) == SUCCESS,
-                return FAILURE);
+        /* update connection-list exclusively. A full pool turns this client
+           away; failing here used to end the RTSP thread, so the 17th idle
+           connection took RTSP down until the next restart. */
+        if (__connection_list_add(h->con_pool, &h->con_list, fd, from_addr) != SUCCESS)
+            ERR("no free connection slot, refusing client\n");
     }
 
     return SUCCESS;

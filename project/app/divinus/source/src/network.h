@@ -28,6 +28,8 @@ typedef struct {
 } MdnsState;
 
 void network_init(void);
+void network_refresh(void);
+void network_address(char *address);
 int network_start(void);
 void network_stop(void);
 
