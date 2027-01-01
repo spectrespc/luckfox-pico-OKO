@@ -129,11 +129,29 @@ function mk_ubi_image_fake()
 		exit 1
 	fi
 
-	ubifs_maxlebcnt=$(( $partition_size / $ubifs_lebsize ))
+	# UBI reserves eraseblocks for its layout and bad-block handling, so
+	# the volume exposes fewer LEBs than partition_size/lebsize.  The old
+	# formula sized UBIFS for the raw partition (1379 LEBs on the 167 MiB
+	# RV1106 rootfs while the volume has 1292); the first mount then ran
+	# the free-space fixup beyond the volume and the boot hung before init
+	# (KI-085).  Size the FS from the payload (25 % + 32 LEBs, floor 640,
+	# the bench-verified size) and never above the volume.
+	src_bytes=0
+	if [ -d "$UBI_SRC_DIR" ]; then
+		src_bytes=$(du -sb "$UBI_SRC_DIR" 2>/dev/null | awk '{print $1}')
+		[ -n "$src_bytes" ] || src_bytes=0
+	fi
+	payload_lebs=$(( (src_bytes + ubifs_lebsize - 1) / ubifs_lebsize ))
+	ubifs_maxlebcnt=$(( payload_lebs + payload_lebs / 4 + 32 ))
+	[ $ubifs_maxlebcnt -lt 640 ] && ubifs_maxlebcnt=640
+	partition_lebs=$(( partition_size / ubifs_lebsize ))
+	volume_lebs=$(( partition_lebs - 64 ))
+	[ $volume_lebs -lt 64 ] && volume_lebs=$partition_lebs
+	[ $ubifs_maxlebcnt -gt $volume_lebs ] && ubifs_maxlebcnt=$volume_lebs
 
-	msg_info "ubifs_lebsize=$UBI_BLOCK_SIZE"
+	msg_info "ubifs_lebsize=$ubifs_lebsize"
 	msg_info "ubifs_miniosize=$UBI_PAGE_SIZE"
-	msg_info "ubifs_maxlebcnt=$ubifs_maxlebcnt"
+	msg_info "ubifs_maxlebcnt=$ubifs_maxlebcnt (payload ${payload_lebs}, partition ${partition_lebs}, cap ${volume_lebs})"
 
 	case $UBIFS_TYPE in
 		squashfs)
@@ -187,7 +205,7 @@ function mk_ubi_image_fake()
 					UBI_COMPRESSION_TPYE=lzo
 					;;
 			esac
-			echo "$MKUBIFS_TOOL -x $UBI_COMPRESSION_TPYE -e $ubifs_lebsize -m $ubifs_miniosize -c $ubifs_maxlebcnt -d $UBI_SRC_DIR -F -v -o $temp_image" >> $UBI_IMAGE_FAKEROOT
+			echo "$MKUBIFS_TOOL -x $UBI_COMPRESSION_TPYE -e $ubifs_lebsize -m $ubifs_miniosize -c $ubifs_maxlebcnt -d $UBI_SRC_DIR -v -o $temp_image" >> $UBI_IMAGE_FAKEROOT
 			;;
 	esac
 

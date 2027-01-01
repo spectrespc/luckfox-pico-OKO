@@ -56,6 +56,26 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Исправлено
 
+- **Сборка rootfs/UBIFS (перенос из research-ветки, KI-085).**
+  `__PACKAGE_ROOTFS` теперь добирает недостающие вендорские файлы из
+  `sysdrv/tools/board/rootfs_script.tar` (RkEnv.sh, сетевые хуки, udhcpc,
+  fstab/hosts и т.д.) только при их отсутствии, создаёт `/oem`, `/userdata`,
+  `/var/empty`, добавляет пользователя `sshd` и копирует UBI-утилиты
+  (`ubimkvol`, `nandwrite` и др.) для S20linkmount. `mkfs_ubi.sh` считает
+  `ubifs_maxlebcnt` по payload с ограничением объёмом UBI-тома (без выхода за
+  volume LEB) и убирает `mkfs.ubifs -F`, чтобы не было free-space fixup и
+  зависания первого mount. На `main` проверены синтаксис и diff; сборка
+  образа/загрузка требуют отдельного прогона.
+- **Rootfs/UBIFS build fixes (ported from the research branch, KI-085).**
+  `__PACKAGE_ROOTFS` now overlays missing vendor files from
+  `sysdrv/tools/board/rootfs_script.tar` (RkEnv.sh, network hooks, udhcpc,
+  fstab/hosts, etc.) only when absent, creates `/oem`, `/userdata`,
+  `/var/empty`, adds the `sshd` user and copies the UBI tools (`ubimkvol`,
+  `nandwrite`, etc.) needed by S20linkmount. `mkfs_ubi.sh` sizes
+  `ubifs_maxlebcnt` from the payload and caps it at the UBI volume LEB count,
+  and drops `mkfs.ubifs -F` to avoid the free-space fixup and first-mount
+  hang. On `main` only shell syntax and diff were checked; the image build and
+  boot need a separate run.
 - **divinus: портированы P1-исправления `OpenIPC/divinus`.** MJPEG `qfactor`
   передаётся в `hal_vidconfig.minQual/maxQual` (`218c3d1c`), HTTP API принимает
   qfactor только 1–99 (`6ed34325`); H.265 SDP описывается по RFC 7798
