@@ -56,6 +56,30 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Исправлено
 
+- **divinus/WebUI: health-SD, tri-state и ошибки опроса не выглядят фактом
+  (идеи `OpenIPC/majestic-webui`).** `/api/storage` считает `health`
+  (`ok/readonly/unmounted/unreadable/unformatted/absent`) по `/proc/mounts` и
+  `/run/oko-sd.state`; `ro`-карта больше не показывает старое свободное место,
+  запись/обновление блокируются с причиной, а запись при `format` проверяется
+  меткой (`sync` + read-back, `verify-failed`). `/api/status` отдаёт `temp:null`
+  при `isnan` и `sd_free_mb/sd_total_mb:null` без надёжного места; записи при
+  ошибке показывают причину и badge `–`, а не `0`; Wi-Fi scan различает
+  `error/empty/timeout`, не затирает прошлый список и блокирует кнопку во время
+  сканирования; неудачные `apiRead`/`vpnPoll` помечают отображение устаревшим
+  (`#stale-note`, `.stale`, последнее чтение); `loadStreams()` собирает таблицу
+  через DOM/`textContent` без `innerHTML` из данных API.
+- **divinus/WebUI: SD health, tri-state and poll errors are not facts (ideas
+  from `OpenIPC/majestic-webui`).** `/api/storage` computes `health`
+  (`ok/readonly/unmounted/unreadable/unformatted/absent`) from `/proc/mounts`
+  and `/run/oko-sd.state`; a `ro` card no longer shows stale free space,
+  recording/update are blocked with a reason, and `format` verifies written
+  data by a synced read-back (`verify-failed`). `/api/status` returns
+  `temp:null` for `isnan` and `sd_free_mb/sd_total_mb:null` without reliable
+  capacity; recordings on error show a reason and badge `–` instead of `0`;
+  Wi-Fi scan distinguishes `error/empty/timeout`, keeps the previous list and
+  blocks the Scan button while running; failed `apiRead`/`vpnPoll` mark the
+  view stale (`#stale-note`, `.stale`, last read time); `loadStreams()` builds
+  its table with DOM/`textContent` instead of `innerHTML` from API data.
 - **Сборка rootfs/UBIFS (перенос из research-ветки, KI-085).**
   `__PACKAGE_ROOTFS` теперь добирает недостающие вендорские файлы из
   `sysdrv/tools/board/rootfs_script.tar` (RkEnv.sh, сетевые хуки, udhcpc,
@@ -119,6 +143,41 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Добавлено
 
+- **divinus/WebUI: structured `restart_required`, память транспорта превью,
+  журнал и баннер OTA (идеи `OpenIPC/majestic-webui`).** Ответы
+  `/api/mp4`, `/api/substream`, `/api/venc`, `/api/rtsp`, `/api/onvif`,
+  `/api/eptz`, `/api/rotate`, `/api/yolo`, `/api/ivs`, `/api/hdr`,
+  `/api/time`, `/api/sleep` и `/api/cmd/import` содержат
+  `restart_required:true|false`; `applyGroup()` убрал regex по `note` и
+  сбрасывает баннер при `false`. Превью хранит явный выбор
+  (`divinus.preview_pick`) и авто-понижение после реального сбоя
+  (`divinus.preview_auto`, TTL 6 ч), сбрасывает авто при смене `mp4`/`mjpeg`,
+  ждёт первый кадр 12 с (продлевает по `loadedmetadata`) и показывает `· авто`
+  в бейдже. Добавлены карточка «Системный журнал» (`GET /api/log`, пауза/
+  фильтр/скачать, различает нет файла и пусто), постоянный баннер хода
+  прошивки (`#update-banner`), предупреждение о пустом DNS для статического
+  IP/Wi-Fi, `camera_time` в `/api/recordings` (время камеры в архиве),
+  `GET /api/storage?probe=1` (запись/чтение temp-файла),
+  `OKO_SD_VERIFY_LADDER=1` и хостовый тест `tests/sd_health_test.c`; обновлены
+  `bench/api_check.py`, `bench/ui_check.py`, README/endpoints и
+  `research/openipc-upstream-audit` (таблица «взято/отклонено»).
+- **divinus/WebUI: structured `restart_required`, preview transport memory,
+  system log card and OTA banner (ideas from `OpenIPC/majestic-webui`).**
+  Responses of `/api/mp4`, `/api/substream`, `/api/venc`, `/api/rtsp`,
+  `/api/onvif`, `/api/eptz`, `/api/rotate`, `/api/yolo`, `/api/ivs`,
+  `/api/hdr`, `/api/time`, `/api/sleep` and `/api/cmd/import` carry
+  `restart_required:true|false`; `applyGroup()` no longer regex-matches `note`
+  and clears the banner on `false`. The preview stores an explicit pick
+  (`divinus.preview_pick`) and a post-failure auto downgrade
+  (`divinus.preview_auto`, 6 h TTL), clears auto on `mp4`/`mjpeg` changes,
+  waits 12 s for the first frame (extended by `loadedmetadata`) and shows
+  `· auto` in the badge. Added the System log card (`GET /api/log`, pause/
+  filter/download, distinguishes missing vs empty), a persistent updater banner
+  (`#update-banner`), an empty-DNS warning for static IP/Wi-Fi, `camera_time`
+  in `/api/recordings` (camera time in the archive), `GET /api/storage?probe=1`
+  (temp-file write/read check), `OKO_SD_VERIFY_LADDER=1` and the host test
+  `tests/sd_health_test.c`; updated `bench/api_check.py`, `bench/ui_check.py`,
+  README/endpoints and `research/openipc-upstream-audit` (taken/rejected table).
 - **Правило сверки с внешними репозиториями и команда `/upstream-check`.**
   В `AGENTS.md` добавлен §8: список `OpenIPC/divinus`, `OpenIPC/linux`
   (`rockchip-rv1106`), `OpenIPC/majestic-webui`, `LuckfoxTECH/luckfox-pico`,

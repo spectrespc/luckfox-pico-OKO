@@ -194,6 +194,10 @@ do_mount() {
 	elif [ "$_fs" = "exfat" ]; then
 		mount -t exfat -o noatime,uid=1000,gid=1000 \
 			"$_dev" "$MNT" 2>>"$LOG"
+	elif [ "$_fs" = "auto" ]; then
+		# blkid found no filesystem; let the kernel autodetect, but never
+		# report a broken/blank card as merely "unmounted".
+		mount -o noatime "$_dev" "$MNT" 2>>"$LOG"
 	else
 		mount -o noatime "$_dev" "$MNT" 2>>"$LOG" || \
 			mount -t "$_fs" -o noatime "$_dev" "$MNT" 2>>"$LOG"
@@ -205,9 +209,59 @@ do_mount() {
 		return 0
 	fi
 
-	log "mount of $_dev failed"
-	write_state 1 0 "$_dev" "mount-failed" ""
+	if [ "$_fs" = "auto" ]; then
+		log "no filesystem on $_dev"
+		write_state 1 0 "$_dev" "unformatted" ""
+	else
+		log "mount of $_dev failed"
+		write_state 1 0 "$_dev" "mount-failed" ""
+	fi
 	return 1
+}
+
+verify_card() {
+	# A freshly formatted fake or worn card can accept mkfs and mount but not
+	# persist data.  Write a unique label, sync it and read it back.
+	_stamp=$(date +%s)
+	_label="OKO-${_stamp}-$$-$(awk 'BEGIN{srand(); print int(rand()*1000000)}')"
+	_probe="$MNT/.oko-verify"
+	rm -f "$_probe" 2>/dev/null
+	if ! printf '%s' "$_label" > "$_probe" 2>>"$LOG"; then
+		log "format write check failed on $MNT"
+		return 1
+	fi
+	sync
+	_back=$(cat "$_probe" 2>/dev/null)
+	rm -f "$_probe" 2>/dev/null
+	sync
+	if [ "$_back" != "$_label" ]; then
+		log "format read-back mismatch on $MNT"
+		return 1
+	fi
+
+	if [ "${OKO_SD_VERIFY_LADDER:-0}" = "1" ]; then
+		_step=4
+		while [ "$_step" -le 64 ]; do
+			_ladder="$MNT/.oko-ladder"
+			if ! dd if=/dev/zero of="$_ladder" bs=1048576 count="$_step" \
+				>>"$LOG" 2>&1; then
+				log "format ladder write failed at ${_step} MiB"
+				rm -f "$_ladder" 2>/dev/null
+				return 1
+			fi
+			sync
+			_got=$(wc -c < "$_ladder" 2>/dev/null | tr -d ' ')
+			_want=$(( _step * 1048576 ))
+			rm -f "$_ladder" 2>/dev/null
+			sync
+			if [ "${_got:-0}" != "$_want" ]; then
+				log "format ladder size mismatch at ${_step} MiB"
+				return 1
+			fi
+			_step=$(( _step * 2 ))
+		done
+	fi
+	return 0
 }
 
 do_unmount() {
@@ -333,7 +387,15 @@ do_format() {
 		return 1
 	fi
 
-	log "formatted $_dev as FAT32 and mounted ${_dev}p1 on $MNT"
+	if ! verify_card; then
+		if ! unmount_all; then
+			log "cannot unmount $MNT after failed verify"
+		fi
+		write_state 1 0 "${_dev}p1" "verify-failed" "vfat"
+		return 1
+	fi
+
+	log "formatted $_dev as FAT32, verified and mounted ${_dev}p1 on $MNT"
 	write_state 1 1 "${_dev}p1" "" "vfat"
 	return 0
 }

@@ -80,6 +80,22 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   код проверял только `remain == value || result < 1000000`.
 - README `project/app/divinus` получил команды сборки/прогона новых тестов.
 
+**majestic-webui: что взято/отклонено (итерация 2027-01-01, `master@3d4324f7`):**
+
+| Идея | Файл/коммит `majestic-webui` | Место в OKO | Статус |
+|---|---|---|---|
+| Health-вердикт SD + проверка записи, ladder при форматировании | `www/cgi-bin/j/sdcard.cgi`, `www/a/storage-verdict.js`, `www/a/sdcard-health.js` (`3d4324f7`) | `source/src/sd_health.c/.h`, `server.c` (`/api/storage`, `/api/status`, `/api/record`), `oko-sdcard`, `res/index.html`, `tests/sd_health_test.c`, `bench/api_check.py`, `bench/ui_check.py` | взято (health/probe/dmesg/verify; ladder по `OKO_SD_VERIFY_LADDER=1`) |
+| «Отсутствие чтения ≠ 0/false», ошибка опроса ≠ факт | `CLAUDE.md`, `www/a/recordings.js`, `www/a/network.js`, `www/a/logs.js` (`3d4324f7`) | `/api/status` `null`, `camera_time`; `res/index.html` (`#stale-note`, `.stale`, `#vpn-stale`, badge `–`, wifiScan error/empty/timeout) | взято (три-значные поля и stale-пометки) |
+| Структурированный признак перезапуска вместо текста | `CLAUDE.md`, `www/a/mj-settings.js` (`x-reload`, `3d4324f7`) | `restart_required` в `/api/*` применимых apply-эндпоинтов; `applyGroup()` без regex | взято частично (флаги перезапуска, без полной классификации reload-уровней) |
+| Память транспорта превью (pick/auto TTL 6 ч) + окно первого кадра | `www/a/preview-transport.js` (`mj-transport-pick`/`mj-transport-auto`), `docs/live-player.md` (`3d4324f7`) | `res/index.html`: `localStorage` `divinus.preview_pick`/`preview_auto`, 12 с и `loadedmetadata`, суффикс `· авто` | взято (без WebRTC/ICE) |
+| Предупреждение о пустом DNS | `www/a/network.js` (`3d4324f7`) | `res/index.html` `onApplyClick()` для network static и Wi-Fi `dhcp=off` | взято (EN/RU confirm-подсказка) |
+| Время записей по часам камеры («Two clocks») | `docs/live-player.md` §516, `www/a/recordings.js` (`3d4324f7`) | `server.c` `/api/recordings` `camera_time`; `res/index.html` таблица архива | взято (время камеры + title с временем браузера) |
+| Страница/карточка логов | `www/a/logs.js`, `www/cgi-bin/logs.cgi` (`3d4324f7`) | `server.c` `GET /api/log`; `res/index.html` карточка «Системный журнал» (обновить/пауза/фильтр/скачать) | взято (один файл `/var/log/messages`) |
+| Постоянный статус хода обновления ПО | `www/a/update.js` (`3d4324f7`) | `res/index.html` `#update-banner` + `updateReconnect` | взято (баннер на время прошивки/reboot) |
+| Cookie-сессии/login/logout, POST-only мутации | `www/login.html`, `www/cgi-bin/*` (`3d4324f7`) | сервер `server.c`/`res/index.html` | отклонено в этой итерации — отдельный проект (пакет C) |
+| Уведомления/доставка (text-only fallback, суточные счётчики) | `docs/notifications.md`, `www/a/update.js`-подход | уже есть `http_post.c`/`mqtt_post.c`/`record_clip.c` | отложено (низкий приоритет, сверять с `services/events`) |
+| WebRTC/ICE/talk-back, HEVC-WASM, `mjcrypto`, schema-driven настройки, PTZ/Pelco, IR-cut/day-night, `timezone.js`, `sdscan`, counting-зоны | `CLAUDE.md`, `www/a/preview-*.js`, `www/a/mjcrypto.js`, `www/a/time.js`, `www/cgi-bin/counting.cgi` (`3d4324f7`) | нет соответствующего бэкенда/железа в OKO | не применимо |
+
 **Уже есть / не применимо:**
 
 - Таймзона и пустой `text=` OSD — локальные OKO-фиксы
@@ -138,6 +154,11 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
 - `project/app/divinus/tests/{unescape_uri,base64,osd_expand,onvif_action,onvif_auth}_test.c`
   — новые хостовые тесты; `tests/shine_slots_test.c` — тест длины
   MP3-кадров.
+- `project/app/divinus/source/src/sd_health.c/.h`, `server.c` (`/api/storage`,
+  `/api/status`, `/api/record`, `/api/log`, `restart_required`),
+  `res/index.html` (health/stale/логи/превью/баннер/DNS),
+  `oko-sdcard`/`oko-wifi` — перенос идей majestic-webui;
+  `tests/sd_health_test.c` — хостовый тест `/proc/mounts` и вердиктов.
 
 ## Ссылки
 
@@ -148,7 +169,8 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   `6d06dbe3`, `1bb2d6dd`, `98af42c6`, `bc74d623`, `72ba36fc`.
 - `https://github.com/OpenIPC/linux` (`rockchip-rv1106`) — `51b339a2`,
   `e04a475e`, `8170cfab`.
-- `https://github.com/OpenIPC/majestic-webui` — идеи WebUI/памяти.
+- `https://github.com/OpenIPC/majestic-webui` — `master@3d4324f7`
+  (`60679dc5`, `3d4324f7` на 2027-01-01): идеи WebUI/памяти/логов/SD-health.
 - `https://github.com/LuckfoxTECH/luckfox-pico` — синхронизация `9765a709`.
 
 ## Провенанс снимков
@@ -162,7 +184,7 @@ diff по SHA, в дерево ничего не копировалось. Пе�
 |---|---|---|---|---|
 | `OpenIPC/divinus` | `master` | `72ba36fc` | MIT | 2026-12-31 |
 | `OpenIPC/linux` | `rockchip-rv1106` | `8170cfab` | GPL-2.0 | 2026-12-31 |
-| `OpenIPC/majestic-webui` | `master` | `26c4ada` | MIT | 2026-12-31 |
+| `OpenIPC/majestic-webui` | `master` | `3d4324f7` (аудит `26c4ada`, 2027-01-01 +2 коммита) | MIT | 2027-01-01 |
 | `LuckfoxTECH/luckfox-pico` | `main` | `9765a709` | проприетарная (вендорский SDK) | 2026-12-31 |
 
 ## Как обновить снимок
@@ -177,5 +199,5 @@ git ls-remote https://github.com/LuckfoxTECH/luckfox-pico refs/heads/main
 ```
 
 и сверить новые коммиты после `bca1932e` (divinus), `8170cfab` (linux),
-`26c4ada` (webui) и `9765a709` (luckfox) с нашим деревом по правилам
+`26c4ada`/`3d4324f7` (webui) и `9765a709` (luckfox) с нашим деревом по правилам
 `AGENTS.md` §8.

@@ -234,9 +234,10 @@ static bool record_open_locked(void) {
         HAL_DANGER("record", "Refusing to record while the microSD is busy!\n");
         return false;
     }
-    if (!record_path_is_sdcard(app_config.record_path) || !gating_sd_mounted()) {
+    if (!record_path_is_sdcard(app_config.record_path) ||
+        !gating_sd_mounted() || gating_sd_readonly()) {
         HAL_DANGER("record", "Refusing to record to '%s': "
-            "write only to a mounted microSD at /mnt/sdcard!\n",
+            "write only to a writable microSD at /mnt/sdcard!\n",
             app_config.record_path);
         return false;
     }
@@ -264,8 +265,8 @@ static bool record_open_locked(void) {
 }
 
 static bool record_rotate_locked(void) {
-    if (!gating_sd_mounted()) {
-        HAL_DANGER("record", "microSD removed; stopping recording '%s'\n", recordPath);
+    if (!gating_sd_mounted() || gating_sd_readonly()) {
+        HAL_DANGER("record", "microSD removed or read-only; stopping recording '%s'\n", recordPath);
         record_close_locked();
         recordActive = false;
         recordStartTime = 0;
@@ -413,10 +414,10 @@ static void record_flush_locked(void) {
     if (now == (time_t)-1 || now == recordLastFlush) return;
     recordLastFlush = now;
 
-    /* A removed card must close the segment instead of letting writes fall
-     * through to the SPI NAND.  The check runs once per second. */
-    if (!gating_sd_mounted()) {
-        HAL_DANGER("record", "microSD removed; closing '%s' and stopping\n",
+    /* A removed or read-only card must close the segment instead of letting
+     * writes fall through to the SPI NAND.  The check runs once per second. */
+    if (!gating_sd_mounted() || gating_sd_readonly()) {
+        HAL_DANGER("record", "microSD removed or read-only; closing '%s' and stopping\n",
             recordPath);
         record_close_locked();
         recordActive = false;
@@ -626,8 +627,8 @@ bool record_start_event(unsigned int seconds, bool sub) {
     pthread_t thread;
     pthread_attr_t attr;
 
-    if (storageBusy || !gating_sd_mounted()) {
-        HAL_WARNING("record", "Motion recording needs an idle, mounted microSD\n");
+    if (storageBusy || !gating_sd_mounted() || gating_sd_readonly()) {
+        HAL_WARNING("record", "Motion recording needs an idle, writable microSD\n");
         return false;
     }
     if (seconds < 1) seconds = 1;

@@ -1380,7 +1380,8 @@ void sleep_policy_api_json(char *out, size_t size)
              "\"wake_check_s\":%u,\"pmu_timeout_hz\":%u,"
              "\"heartbeat_wakes\":%u,\"timeout_streak\":%u,"
              "\"enabled\":%s,\"state\":\"%s\",\"idle_s\":%ld,"
-             "\"last_wake_src\":%d,\"reason\":\"%s\",\"heartbeat\":%s}",
+             "\"last_wake_src\":%d,\"reason\":\"%s\",\"heartbeat\":%s,"
+             "\"restart_required\":false}",
              app_config.sleep_enable ? "true" : "false",
              app_config.sleep_pmu_timer_wake ? "true" : "false",
              app_config.sleep_aov_mcu ? "true" : "false",

@@ -122,10 +122,13 @@ def main():
         print("preview mode badge:", mode_badge)
         if page.locator("#preview-mode").count() == 0:
             failures.append("the #preview-mode badge is missing")
-        elif mode_badge not in ("MP4 · main", "MJPEG · separate channel",
-                                "still · JPEG", "stopped"):
-            failures.append("unexpected preview mode badge: %r" % mode_badge)
-        elif media:
+        else:
+            base_badge = mode_badge.replace(" · auto", "")
+            if base_badge not in ("MP4 · main", "MJPEG · separate channel",
+                                  "still · JPEG", "stopped"):
+                failures.append("unexpected preview mode badge: %r" %
+                                mode_badge)
+        if media:
             media_kind = page.evaluate(
                 "() => { var p = document.getElementById('preview');"
                 " var m = p && p.querySelector('video, img');"
@@ -365,9 +368,17 @@ def main():
                          "#upd_current", "#upd_file", "#upd_url",
                          "#upd_upload_btn", "#upd_apply_btn", "#upd_clear_btn",
                          "#sleep_usb_on_motion", "#sleep_usb_bind_timeout_ms",
-                         "#sleep_sd_off"):
+                         "#sleep_sd_off", "#log_view", "#log_filter",
+                         "#log-pause-btn", "#update-banner"):
             if page.locator(selector).count() == 0:
                 failures.append("system element %s is missing" % selector)
+        log_text = (page.inner_text("#log_view") or "").strip()
+        print("system log view:", log_text[:60].replace("\n", " "))
+        if log_text in ("", "–"):
+            failures.append("the System log card did not load")
+        log_note = (page.text_content("#log_note") or "").strip()
+        if not log_note or log_note == "log_note":
+            failures.append("the System log note is not translated")
         # The [sleep] hardening controls must carry a translated label, not a
         # raw data-i18n key.
         for key in ("sleep_usb_on_motion", "sleep_usb_wait", "sleep_sd_off"):
@@ -565,7 +576,7 @@ def main():
         mjpeg_on = page.evaluate(
             "() => document.getElementById('mjpeg_enable').value")
         if mjpeg_on == "true":
-            page.click('button[onclick="setSource(\'mjpeg\')"]')
+            page.click('#preview-mjpeg-btn')
             page.wait_for_timeout(3000)
             painted = page.evaluate(
                 "() => { var i = document.querySelector('#preview img');"
@@ -573,6 +584,12 @@ def main():
             print("mjpeg preview painted:", painted)
             if not painted:
                 failures.append("MJPEG preview did not paint a frame")
+            pick = page.evaluate(
+                "() => { try { return localStorage.getItem("
+                "'divinus.preview_pick'); } catch (e) { return null; } }")
+            if pick != "mjpeg":
+                failures.append("explicit preview pick was not remembered: %r"
+                                % pick)
         else:
             print("mjpeg preview: skipped (stream disabled)")
 
@@ -667,6 +684,29 @@ def main():
             failures.append("VPN card is not visible in Network")
         page.screenshot(path=os.path.join(SHOTS, "network-vpn.png"), full_page=True)
 
+        # Static IP without DNS must warn before applying; stub confirm to
+        # capture the text and cancel without changing the configuration.
+        dns_warn = page.evaluate("""() => {
+            var ids = ['network_mode', 'network_ipaddr', 'network_netmask',
+                       'network_dns'];
+            var saved = {};
+            ids.forEach(function (id) { saved[id] = $(id).value; });
+            var captured = '';
+            var oldConfirm = window.confirm;
+            window.confirm = function (msg) { captured = msg; return false; };
+            $('network_mode').value = 'static';
+            if (!$('network_ipaddr').value) $('network_ipaddr').value = '192.168.99.188';
+            if (!$('network_netmask').value) $('network_netmask').value = '255.255.255.0';
+            $('network_dns').value = '';
+            onApplyClick('network');
+            ids.forEach(function (id) { $(id).value = saved[id]; });
+            window.confirm = oldConfirm;
+            return captured;
+        }""")
+        print("DNS warning shown:", "dns" in dns_warn.lower())
+        if "DNS" not in dns_warn and "DNS" not in dns_warn:
+            failures.append("empty DNS warning was not shown for static IP")
+
         # Network: the mDNS card shows the published name and toggles through
         # the shared Apply model.
         for selector in ("#mdns_enable", "#mdns_name", "#mdns_addresses",
@@ -701,13 +741,32 @@ def main():
         page.screenshot(path=os.path.join(SHOTS, "network-mdns.png"),
                         full_page=True)
 
-        # Archive and storage fields are populated.
+        # Archive and storage fields follow the server health verdict: healthy
+        # shows capacity, an unhealthy card shows a dash and a translated badge.
         page.click('#sidebar button[data-sec="storage"]')
         page.wait_for_timeout(1500)
-        total = page.inner_text("#storage_total_mb")
-        print("storage total:", total)
-        if total.strip() in ("", "–"):
-            failures.append("storage capacity is not populated")
+        storage_state = page.evaluate(
+            "() => fetch('/api/storage').then(r => r.json())")
+        health = storage_state.get("health")
+        print("storage health:", health)
+        badge = (page.inner_text("#sd-state") or "").strip()
+        if not badge:
+            failures.append("storage health badge is empty")
+        if health == "ok":
+            total = page.inner_text("#storage_total_mb")
+            print("storage total:", total)
+            if total.strip() in ("", "–"):
+                failures.append("storage capacity is not populated")
+        else:
+            total = page.inner_text("#storage_total_mb")
+            reason = (page.inner_text("#storage_reason") or "").strip()
+            print("storage unhealthy:", health, "total:", total,
+                  "reason:", reason[:60])
+            if total.strip() not in ("", "–"):
+                failures.append("unhealthy card still shows free space: %r" %
+                                total)
+            if not reason:
+                failures.append("unhealthy card has no reason")
 
         # Language toggle.
         page.click("#lang-ru")

@@ -17,5 +17,7 @@ gating_result gating_check(const char *feature);
 
 /* True when /mnt/sdcard is a real mount point (not the oem symlink). */
 bool gating_sd_mounted(void);
+/* True when /mnt/sdcard is mounted with the "ro" option. */
+bool gating_sd_readonly(void);
 /* Fills capacity/free in bytes; returns false when the card is not mounted. */
 bool gating_sd_space(unsigned long long *total, unsigned long long *freeBytes);

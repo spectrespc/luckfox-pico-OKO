@@ -75,6 +75,21 @@ bench/run.sh dut.py --host 192.168.99.188 'cat /proc/device-tree/usbdrd/usb@ffb0
   (`applied:live-resize`, RGN `SetAttr`, IDR). `codec`, `profile` и `enable`
   применяются graceful-рестартом приложения (`applied:restart`), потому что
   частичный destroy/recreate VENC ломает RGN-привязку (KI-083).
+- WebUI/API (2027-01-01, идеи `majestic-webui`): `/api/storage` отдаёт
+  вердикт microSD `health` (`ok/readonly/unmounted/unreadable/unformatted/
+  absent`), `probe` (запись temp-файла только при `?probe=1`),
+  `fs_errors` из `dmesg` для нездоровых состояний; `oko-sdcard format`
+  проверяет метку записью/чтением (`verify-failed`), а `mount` различает
+  `unformatted`/`mount-failed`. `/api/status` печатает `null` вместо
+  отсутствующих `temp`/`sd_*`, `/api/recordings` — `camera_time` камеры,
+  `/api/log` — inline-журнал для карточки «Системный журнал»; apply-эндпоинты
+  сообщают `restart_required`. WebUI помечает устаревшие чтения, различает
+  ошибку/пусто/таймаут Wi-Fi scan, помнит выбор и авто-понижение транспорта
+  превью (`localStorage`), показывает баннер прошивки и предупреждает о пустом
+  DNS. Проверено на стенде: `api_check.py` 170/0, `ui_check.py` зелёный,
+  remount `ro` даёт `health:readonly, blocked:true` и возврат в `ok` после
+  `rw`; полный `oko-sdcard format` на текущем rootfs стенда упирается в
+  существующую несовместимость `/sbin/sfdisk`/`libblkid` (`blkid_wipe_all`).
 - Ручная правка YAML санитизируется при старте: HDR откатывается,
   `osd.scope=all` приводится к `main`.
 - Шрифт OSD — ASCII без кириллицы; текст OSD пишется латиницей.

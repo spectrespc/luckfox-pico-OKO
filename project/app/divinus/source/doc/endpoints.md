@@ -19,6 +19,13 @@ curl -u admin:secret -X POST -H 'Content-Type: application/x-www-form-urlencoded
 credentials and state into URLs, logs and browser history. New clients should
 use `POST`.
 
+**OKO:** endpoints that can restart the application report
+`"restart_required":true|false` in their JSON response (`/api/mp4`,
+`/api/substream`, `/api/venc`, `/api/rtsp`, `/api/onvif`, `/api/eptz`,
+`/api/rotate`, `/api/yolo`, `/api/ivs`, `/api/hdr`, `/api/time`, `/api/sleep`,
+`/api/cmd/import`). The WebUI shows/hides its restart banner from this flag and
+never parses the human-readable `note` text.
+
 ## Authentication
 
 If authentication is enabled, all requests must include a basic authentication header:
@@ -55,6 +62,13 @@ Calls various integrated commands.
 `export` and `log` return an attachment with `Content-Disposition` and a correct
 `Content-Length` instead of JSON.
 
+#### `/api/log` (OKO)
+
+`GET` only; returns the same tail of `/var/log/messages` (up to 256 KiB) inline
+as `text/plain; charset=utf-8` for the WebUI System log card. If the file is
+missing it answers `{"error":"unavailable","reason":"the system log is not
+available","hint":...}`; an existing empty file is an empty 200 response.
+
 #### `/api/cmd/import`
 
 **OKO.** Replaces `divinus.yaml` with an uploaded copy. `POST` only,
@@ -71,7 +85,8 @@ contain `system:` and `web_port:`. The imported configuration takes effect after
 
 **Response**
 ```json
-{ "imported": true, "bytes": 3399, "note": "the imported configuration applies after restart" }
+{ "imported": true, "bytes": 3399, "restart_required": true,
+  "note": "the imported configuration applies after restart" }
 ```
 
 Errors use the common `{"error","reason","hint"}` shape, for example `blocked`
@@ -140,6 +155,7 @@ Gets live system status information.
   "ip": "192.168.99.188",
   "sd_free_mb": 15175,
   "sd_total_mb": 15177,
+  "sd_health": "ok",
   "features": {
     "eptz": true,
     "rotate": true,
@@ -159,10 +175,13 @@ kernel `start_ticks`, so `app_start_ms` is the field that changes.  The bench
 uses it to prove that a live VENC update did not restart the application.
 
 `sd_total_mb` and `sd_free_mb` are MiB taken from `statvfs("/mnt/sdcard")`: the
-mounted FAT32 volume, not the advertised card size. Both are `0` while the card
-is absent or unmounted; `features.sd` is derived separately from `/proc/mounts`.
-The WebUI shows the pair next to Memory in **System → Status** (formatted as
-`GiB`/`MiB`, a dash when unmounted).
+mounted FAT32 volume, not the advertised card size. Both are `null` when there
+is no reliable mounted capacity (absent, unmounted, read-only, unhealthy), not
+`0`; `features.sd` follows `/proc/mounts` and `sd_health` is the verdict
+`ok|readonly|unmounted|unreadable|unformatted|absent`. `temp` is `null` when
+`hal_temperature_read()` returns `NaN` (no thermal zone), never `"nan°C"`.
+The WebUI shows the pair next to Memory in **System → Status** and renders a
+dash for `null`.
 
 #### `/api/time`
 
@@ -250,10 +269,15 @@ When the file is missing or older than 30 s the answer is
   "count": 1,
   "total_bytes": 2014174,
   "files": [
-    { "name": "recording_20261104-153241.mp4", "size": 2014174, "mtime": 1793806366 }
+    { "name": "recording_20261104-153241.mp4", "size": 2014174, "mtime": 1793806366,
+      "camera_time": "2026-11-04 15:32:41" }
   ]
 }
 ```
+
+`mtime` is the Unix timestamp; `camera_time` is formatted by the camera's local
+time zone (`record.c` names segments in camera time), so the archive table
+matches the file names regardless of the browser time zone.
 
 #### `/api/recordings/file`
 
@@ -514,14 +538,16 @@ Manages video recording operations.
   "source": "main",
   "max_bytes": 0,
   "min_free_mb": 2,
-  "sd": true
+  "sd": true,
+  "sd_health": "ok"
 }
 ```
 
 `source` selects the VENC channel, `max_bytes` enables the ring quota and
 `min_free_mb` reserves space. Recording is allowed only below the real
 `/mnt/sdcard` mount point; paths under `/oem`, `/userdata`, `/tmp` or `/` are
-refused, and `start=1` returns `blocked` with a reason when the card is missing.
+refused, and `start=1` returns `blocked` with a reason when the card is missing
+or mounted read-only (`sd_health:"readonly"` is reported separately from `sd`).
 If the card disappears while recording, the current segment is closed and no
 further file is created on SPI NAND. Formatting or unmounting the card sets
 `storageBusy`, so a concurrent `start=1` is refused instead of opening a file
@@ -1363,6 +1389,12 @@ and serve clients at the same time.
    "freq":2422,"channel":3,"flags":"[WPA2-PSK-CCMP][ESS]"}]}
 ```
 
+A scan that fails after `scan=1` (no adapter, active hotspot, supplicant or
+`wpa_cli` failure) writes
+`{"state":"error","timestamp":...,"code":"no-adapter|hotspot|supplicant-failed|scan-failed","message":"...","results":[]}`
+instead of leaving `idle`; the WebUI shows the reason separately from an empty
+result list and keeps the previous list visible.
+
 #### `/api/wifi/apinfo`
 
 Returns the effective hotspot name, passphrase, management address, state and
@@ -1409,7 +1441,7 @@ Reports the microSD state and performs mount/unmount/format operations.
 
 | Method | Parameters | Description |
 |--------|------------|-------------|
-| GET | none | State plus a one-shot `format_token` |
+| GET | none | State plus a one-shot `format_token`; add `probe=1` to run the write probe |
 | GET | `action=mount` | Mount the detected card on `/mnt/sdcard` |
 | GET | `action=unmount&token=<format_token>` | Unmount the card; refused while recording |
 | GET | `action=format&fs=fat32&confirm=FORMAT&token=<format_token>` | Wipe the whole removable card, create one MBR/FAT32 partition labelled `OKO`, then mount it |
@@ -1423,6 +1455,9 @@ Reports the microSD state and performs mount/unmount/format operations.
   "sd_mounted": true,
   "total_mb": 30528,
   "free_mb": 12000,
+  "health": "ok",
+  "probe": "skipped",
+  "fs_errors": [],
   "path": "/mnt/sdcard/recordings",
   "max_bytes": 0,
   "min_free_mb": 2,
@@ -1443,6 +1478,19 @@ Reports the microSD state and performs mount/unmount/format operations.
 while a format/unmount is running. `format_token` changes after every successful
 format; `confirm=FORMAT` and the current token are both required, so a CSRF or
 stale WebUI request cannot destroy the card.
+
+`health` is computed server-side from `/proc/mounts` and `/run/oko-sd.state`
+(`ok`, `readonly`, `unmounted`, `unreadable`, `unformatted`, `absent`);
+`readonly` comes from the `ro` mount option even when `statvfs` still reports
+the old free space. `probe` is `ok`/`failed` when `probe=1` wrote, synced and
+read back a temporary file in `/mnt/sdcard`, otherwise `skipped`; the probe is
+not run on `GET /api/storage` without the query. `fs_errors` carries up to three
+recent `dmesg` lines confirming an I/O failure only for non-`ok` states;
+`blocked`/`reason` follow the same verdict. `oko-sdcard format` verifies the new
+FAT32 volume by writing, syncing and reading back a unique label
+(`verify-failed` on mismatch); `OKO_SD_VERIFY_LADDER=1` adds the optional
+4/8/16/32/64 MiB ladder for counterfeit-card detection. The WebUI sends
+`probe=1` only from its explicit Refresh button.
 
 Failures return HTTP 200 with
 `{"error":"blocked"|"failed","reason":"...","hint":"..."}`; no partial state

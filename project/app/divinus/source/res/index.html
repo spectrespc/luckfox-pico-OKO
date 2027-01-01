@@ -53,6 +53,19 @@
 	}
 	#restart-banner.show { display: flex; gap: .8em; align-items: center; }
 	#restart-banner button { margin-left: auto; }
+	#update-banner {
+		display: none; background: #eff6ff; border-bottom: 1px solid #bfdbfe;
+		color: #1e3a8a; padding: .5em 1em; font-size: 13px;
+	}
+	#update-banner.show { display: block; }
+	#update-banner small { display: block; opacity: .8; }
+	#stale-note {
+		display: none; background: #fef3c7; border-bottom: 1px solid #fde68a;
+		color: #92400e; padding: .35em 1em; font-size: 12px;
+	}
+	#stale-note.show { display: block; }
+	.stale { opacity: .55; }
+	.stale-hint { color: var(--warn); }
 
 	/* layout */
 	#layout { display: flex; flex: 1 1 auto; min-height: 0; }
@@ -132,6 +145,7 @@
 	.badge-state.on { background: #dcfce7; color: var(--ok); }
 	.badge-state.off { background: #f1f5f9; color: var(--muted); }
 	.badge-state.warn { background: #fef3c7; color: #92400e; }
+	.badge-state.err { background: #fee2e2; color: var(--err); }
 
 	#preview { position: relative; background: #0b1219; border-radius: 6px; min-height: 210px; display: flex; align-items: center; justify-content: center; color: #94a3b8; overflow: hidden; user-select: none; touch-action: none; max-height: calc(100vh - 430px); }
 	#preview video, #preview img { width: auto; max-width: 100%; max-height: calc(100vh - 430px); display: block; }
@@ -261,6 +275,13 @@
 	</div>
 </header>
 
+<div id="stale-note"></div>
+
+<div id="update-banner">
+	<span data-i18n="upd_banner">Firmware update in progress. Do not power off the device.</span>
+	<small data-i18n="upd_reboot_wait">Waiting for the device to flash and come back (up to 5 minutes).</small>
+</div>
+
 <div id="restart-banner">
 	<span data-i18n="restart_needed">A restart is required for some of the applied changes.</span>
 	<button type="button" class="btn" onclick="restartApp()" data-i18n="restart">Restart streamer</button>
@@ -289,10 +310,10 @@
 					<span class="badge-state off" id="preview-mode">–</span></h3>
 				<div id="preview"><p data-i18n="preview_idle">The preview starts automatically. If the picture stays black, the stream is H.265: use MJPEG or a snapshot.</p><div class="focus-box" id="focus-box"></div></div>
 				<div class="actions">
-					<button type="button" class="btn primary" onclick="setSource('mp4')">MP4</button>
-					<button type="button" class="btn" onclick="setSource('mjpeg')">MJPEG</button>
-					<button type="button" class="btn" onclick="setSource('')" data-i18n="stop">Stop</button>
-					<a class="btn" href="/image.jpg" target="_blank" rel="noopener" data-i18n="snapshot">Snapshot</a>
+					<button type="button" class="btn primary" onclick="setSource('mp4', false, true)" id="preview-mp4-btn">MP4</button>
+					<button type="button" class="btn" onclick="setSource('mjpeg', false, true)" id="preview-mjpeg-btn">MJPEG</button>
+					<button type="button" class="btn" onclick="setSource('', false, true)" data-i18n="stop">Stop</button>
+					<a class="btn" href="/image.jpg" target="_blank" rel="noopener" onclick="setSource('snapshot', false, true)" data-i18n="snapshot">Snapshot</a>
 				</div>
 				<p class="note" data-i18n="preview_note">MP4 is H.264/H.265; if the picture stays blank, use MJPEG.</p>
 			</div>
@@ -975,7 +996,7 @@ Recorder (services/mqtt, port 8092):
 					<button type="button" class="btn" onclick="storageAction('mount')" data-i18n="mount">Mount</button>
 					<button type="button" class="btn" onclick="storageAction('unmount')" data-i18n="unmount">Unmount</button>
 					<button type="button" class="btn danger" id="storage_format_btn" onclick="storageAction('format')" data-i18n="format">Format card</button>
-					<button type="button" class="btn" onclick="apiRead('storage')" data-i18n="refresh">Refresh</button>
+					<button type="button" class="btn" onclick="apiRead('storage', null, 'probe=1')" data-i18n="refresh">Refresh</button>
 				</div>
 				<p class="note" data-i18n="format_note">Formatting erases the whole card. Unmount before removing it.</p>
 			</div>
@@ -1075,9 +1096,10 @@ Recorder (services/mqtt, port 8092):
 					</select></div></div>
 				<div class="field" id="wifi_sta_row"><label data-i18n="wifi_ssid">Network</label>
 					<div class="ctl"><input type="text" id="wifi_ssid" data-group="wifi" data-k="ssid" maxlength="32" autocomplete="off">
-						<button type="button" class="btn" onclick="wifiScan()" data-i18n="wifi_scan">Scan</button></div></div>
+						<button type="button" class="btn" id="wifi-scan-btn" onclick="wifiScan()" data-i18n="wifi_scan">Scan</button></div></div>
 				<div class="field" id="wifi_psk_row"><label data-i18n="wifi_psk">Password</label>
 					<div class="ctl"><input type="password" id="wifi_psk" data-group="wifi" data-k="psk" autocomplete="new-password" placeholder="8–63"></div></div>
+				<div id="wifi-scan-status" class="hint"></div>
 				<div id="wifi-scan-list" class="hint"></div>
 				<div class="field"><label data-i18n="wifi_ip_mode">IP mode</label>
 					<div class="ctl"><select id="wifi_dhcp" data-group="wifi" data-k="dhcp" onchange="updateWifiFields()">
@@ -1122,6 +1144,7 @@ Recorder (services/mqtt, port 8092):
 						<button type="button" class="btn" onclick="vpnLoad()" data-i18n="refresh">Refresh</button>
 						<a class="btn" id="vpn-export" href="#" data-i18n="download">Download</a>
 					</div></div>
+				<div class="hint stale-hint" id="vpn-stale" style="display:none"></div>
 				<div class="tel-grid" id="vpn-live"></div>
 				<div class="actions">
 					<button type="button" class="btn primary" id="vpn-connect" onclick="vpnAction('up')" data-i18n="vpn_connect">Connect</button>
@@ -1340,6 +1363,18 @@ Recorder (services/mqtt, port 8092):
 					<a class="btn" href="/api/cmd?log" data-i18n="export_log">Export log</a>
 				</div>
 				<p class="note" data-i18n="config_note">Import replaces divinus.yaml (the current file is kept as .bak) and applies after a restart.</p>
+			</div>
+
+			<div class="card wide">
+				<h3><span data-i18n="system_log">System log</span></h3>
+				<div class="actions">
+					<button type="button" class="btn" onclick="loadLog(true)" data-i18n="refresh">Refresh</button>
+					<button type="button" class="btn" id="log-pause-btn" onclick="toggleLogPause()" data-i18n="log_pause">Pause</button>
+					<input type="text" id="log_filter" oninput="renderLog()" placeholder="filter" style="max-width:16em">
+					<a class="btn" href="/api/log" data-i18n="download">Download</a>
+				</div>
+				<div class="log" id="log_view"><div class="hint">–</div></div>
+				<p class="note" id="log_note" data-i18n="log_note">The tail of /var/log/messages (up to 256 KiB), refreshed every 5 seconds while System is open.</p>
 			</div>
 
 			<div class="card">
@@ -1962,7 +1997,7 @@ function applyLang() {
 	if (en) en.className = lang === 'en' ? 'on' : '';
 	if (ru) ru.className = lang === 'ru' ? 'on' : '';
 	if (typeof focusSelectionUpdate === 'function') focusSelectionUpdate();
-	if (typeof previewMode === 'function' && previewModeKey) previewMode(previewModeKey);
+	if (typeof previewMode === 'function' && previewModeKey) previewMode(previewModeKey, previewAuto);
 	if (focusState) {
 		var afNote = $('af-state');
 		if (afNote) afNote.textContent = focusAfText(focusState.af);
@@ -1986,6 +2021,32 @@ function $(id) { return document.getElementById(id); }
 function esc(v) { return encodeURIComponent(v === undefined || v === null ? '' : v); }
 function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 function setText(id, v) { var e = $(id); if (e) e.textContent = v; }
+function fmtClock(ms) {
+	var d = new Date(ms);
+	if (isNaN(d.getTime())) return '–';
+	function p(n) { return n < 10 ? '0' + n : '' + n; }
+	return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function sdHealthInfo(health) {
+	var map = {
+		ok: ['on', 'sd_health_ok'],
+		readonly: ['warn', 'sd_health_readonly'],
+		unmounted: ['off', 'sd_health_unmounted'],
+		unreadable: ['err', 'sd_health_unreadable'],
+		unformatted: ['warn', 'sd_health_unformatted'],
+		absent: ['off', 'sd_health_absent']
+	};
+	return map[health] || ['warn', ''];
+}
+function sdHealthLabel(health) {
+	var info = sdHealthInfo(health);
+	return info[1] ? t(info[1]) : health;
+}
+function sdHealthReason(health) {
+	var key = 'sd_health_reason_' + health;
+	var v = t(key);
+	return v === key ? '' : v;
+}
 
 function toast(kind, msg, sub) {
 	var box = $('toasts');
@@ -2175,8 +2236,13 @@ function applyValues(ep, dec) {
 	for (var k in dec) {
 		if (!has(dec, k)) continue;
 		var v = dec[k];
-		if (v === null || typeof v === 'object') continue;
 		var id = ep + '_' + k;
+		if (v === null) {
+			if (READ_HOOKS[id]) setField(id, READ_HOOKS[id](v));
+			else if (ep === 'status') setField(id, '–');
+			continue;
+		}
+		if (typeof v === 'object') continue;
 		setField(id, READ_HOOKS[id] ? READ_HOOKS[id](v) : v);
 	}
 	if (dec.pos && dec.pos.length === 2) {
@@ -2225,9 +2291,49 @@ function clipTest() {
 	});
 }
 
-function apiRead(ep, cb) {
-	getJson('/api/' + ep, function (dec) {
-		if (!dec || dec.error) { if (cb) cb(dec); return; }
+var staleState = {}, lastGood = {};
+
+function epLabel(ep) {
+	var key = 'ep_' + ep;
+	var v = t(key);
+	return v === key ? ep : v;
+}
+
+function updateStaleNote() {
+	var keys = Object.keys(staleState), parts = [];
+	var note = $('stale-note');
+	var sl = $('statusline');
+	for (var i = 0; i < keys.length; i++) {
+		var k = keys[i];
+		parts.push(epLabel(k) + ' (' + t('last_read') + ' ' +
+			(lastGood[k] ? fmtClock(lastGood[k]) : '–') + ')');
+	}
+	if (note) {
+		note.className = parts.length ? 'show' : '';
+		note.textContent = parts.length ? t('stale_data') + ': ' + parts.join(' · ') : '';
+	}
+	if (sl) {
+		sl.className = staleState.status ? 'stale' : '';
+		sl.title = staleState.status ? t('status_stale') : '';
+	}
+}
+
+function setStale(ep, on) {
+	if (on) staleState[ep] = true;
+	else delete staleState[ep];
+	updateStaleNote();
+}
+
+function apiRead(ep, cb, query) {
+	var url = '/api/' + ep + (query ? '?' + query : '');
+	getJson(url, function (dec) {
+		if (!dec || dec.error) {
+			setStale(ep, true);
+			if (cb) cb(dec);
+			return;
+		}
+		lastGood[ep] = Date.now();
+		setStale(ep, false);
 		applyValues(ep, dec);
 		snapshotEndpoint(ep);
 		if (cb) cb(dec);
@@ -2245,7 +2351,9 @@ function applyGroup(g) {
 		applyValues(info.ep, dec);
 		snapshotEndpoint(info.ep);
 		refreshAllGroups();
-		if (dec.note && /restart|перезапуск/i.test(dec.note)) showRestartHint(true);
+		if (has(dec, 'restart_required'))
+			showRestartHint(dec.restart_required === true);
+		if (info.ep === 'mp4' || info.ep === 'mjpeg') clearPreviewAuto();
 		toast('ok', t('applied'), dec.warning || dec.note || '');
 	});
 }
@@ -2267,13 +2375,57 @@ var lastRecord = null, lastStatus = null, lastTelemetry = null;
 var previewToken = 0, previewTimer = null;
 var previewCfg = { mp4: null, mjpeg: null };
 var previewModeKey = 'preview_mode_stopped';
+var previewAuto = false;
+var PREVIEW_PICK_KEY = 'divinus.preview_pick';
+var PREVIEW_AUTO_KEY = 'divinus.preview_auto';
+var PREVIEW_AUTO_TTL = 6 * 3600 * 1000;
+var PREVIEW_WAIT_MS = 12000;
+
+function previewLsGet(key) {
+	try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+function previewLsSet(key, value) {
+	try {
+		if (value === null) localStorage.removeItem(key);
+		else localStorage.setItem(key, value);
+	} catch (e) {}
+}
+function getPreviewPick() {
+	var v = previewLsGet(PREVIEW_PICK_KEY);
+	return (v === 'mp4' || v === 'mjpeg' || v === 'snapshot') ? v : '';
+}
+function setPreviewPick(kind) {
+	previewLsSet(PREVIEW_PICK_KEY, kind || null);
+}
+function getPreviewAuto() {
+	var raw = previewLsGet(PREVIEW_AUTO_KEY), o;
+	if (!raw) return null;
+	try { o = JSON.parse(raw); } catch (e) { return null; }
+	if (!o || !o.kind || !o.until || o.until <= Date.now()) return null;
+	if (o.kind !== 'mp4' && o.kind !== 'mjpeg' && o.kind !== 'snapshot') return null;
+	return o;
+}
+function setPreviewAuto(kind) {
+	if (!kind) { clearPreviewAuto(); return; }
+	previewLsSet(PREVIEW_AUTO_KEY, JSON.stringify({
+		kind: kind, until: Date.now() + PREVIEW_AUTO_TTL
+	}));
+}
+function clearPreviewAuto() {
+	previewLsSet(PREVIEW_AUTO_KEY, null);
+}
 
 /* The badge tells which channel the picture actually comes from: ePTZ and the
-   rotation apply to a configured stream, the preview may show another one. */
-function previewMode(key) {
+   rotation apply to a configured stream, the preview may show another one.
+   "auto" marks a remembered fallback after a real stream failure. */
+function previewMode(key, auto) {
 	previewModeKey = key;
+	previewAuto = !!auto;
 	var el = $('preview-mode');
-	if (el) el.textContent = t(key);
+	if (!el) return;
+	el.textContent = t(key) + (previewAuto ? ' · ' + t('preview_auto') : '');
+	el.className = 'badge-state ' + (previewAuto ? 'warn' :
+		(key === 'preview_mode_stopped' ? 'off' : 'on'));
 }
 
 function previewEnabled(name) {
@@ -2284,6 +2436,11 @@ function previewEnabled(name) {
 
 function previewClearTimer() {
 	if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+}
+
+function previewWait(fail) {
+	previewClearTimer();
+	previewTimer = setTimeout(fail, PREVIEW_WAIT_MS);
 }
 
 /* Replace the preview contents but keep #focus-box: the ROI drag handler and
@@ -2310,63 +2467,81 @@ function previewStop() {
 	var box = $('focus-box');
 	if (box) box.style.display = 'none';
 	previewSet('<p>' + t('preview_idle') + '</p>');
-	previewMode('preview_mode_stopped');
+	previewMode('preview_mode_stopped', false);
 }
 
-function previewSnapshot(token) {
+function previewSnapshot(token, auto) {
 	if (token !== previewToken) return;
 	var img = previewSet('<img alt="frame" src="/image.jpg?t=' + Date.now() + '">');
-	previewMode('preview_mode_snapshot');
+	previewMode('preview_mode_snapshot', auto);
 	if (!img) return;
 	img.addEventListener('error', function () {
 		if (token !== previewToken) return;
 		previewSet('<p>' + t('preview_idle') + '</p>');
-		previewMode('preview_mode_stopped');
+		previewMode('preview_mode_stopped', false);
 	});
 }
 
-function previewMjpeg(token, fallback) {
+function previewMjpeg(token, fallback, autoMode) {
 	if (token !== previewToken) return;
 	if (fallback) toast('info', t('preview_fallback'));
-	if (!previewEnabled('mjpeg')) { previewSnapshot(token); return; }
+	if (!previewEnabled('mjpeg')) { previewSnapshot(token, autoMode); return; }
 	var img = previewSet('<img alt="MJPEG" src="/mjpeg?' + Date.now() + '">');
-	previewMode('preview_mode_mjpeg');
+	previewMode('preview_mode_mjpeg', autoMode);
 	if (!img) return;
 	var done = false;
 	var fail = function () {
 		if (done || token !== previewToken) return;
 		done = true;
 		previewClearTimer();
-		previewSnapshot(token);
+		/* A real timeout/error is what should be remembered, not a manual stop. */
+		setPreviewAuto('snapshot');
+		previewSnapshot(token, true);
 	};
-	previewTimer = setTimeout(fail, 4000);
+	previewWait(fail);
 	img.addEventListener('load', function () { done = true; previewClearTimer(); });
 	img.addEventListener('error', fail);
 }
 
-function setSource(kind, auto) {
+function setSource(kind, auto, explicit, autoMode) {
+	if (explicit) {
+		if (kind === 'mp4' || kind === 'mjpeg' || kind === 'snapshot') {
+			setPreviewPick(kind);
+			clearPreviewAuto();
+		}
+	}
 	previewStop();
 	var token = previewToken;
 	if (!kind) return;
+	if (kind === 'snapshot') {
+		previewSnapshot(token, autoMode === true);
+		return;
+	}
 	if (kind === 'mp4') {
 		if (!previewEnabled('mp4')) {
 			previewSet('<p>' + t('mp4') + ' — ' + t('off') + '</p>');
-			previewMode('preview_mode_stopped');
+			previewMode('preview_mode_stopped', false);
 			toast('info', t('mp4'), t('enabled') + ': OFF');
-			if (auto) previewMjpeg(token, true);
+			if (auto) previewMjpeg(token, true, autoMode === true);
 			return;
 		}
 		var video = previewSet('<video autoplay muted playsinline src="/video.mp4"></video>');
-		previewMode('preview_mode_mp4');
+		previewMode('preview_mode_mp4', autoMode === true);
 		if (!video) return;
 		var ok = false;
 		var fail = function () {
 			if (ok || token !== previewToken) return;
 			ok = true;
 			previewClearTimer();
-			previewMjpeg(token, true);
+			/* Remember the automatic downgrade so the next visit skips the
+			 * wait, but do not overwrite an explicit transport choice. */
+			setPreviewAuto(previewEnabled('mjpeg') ? 'mjpeg' : 'snapshot');
+			previewMjpeg(token, true, true);
 		};
-		previewTimer = setTimeout(fail, 4000);
+		previewWait(fail);
+		video.addEventListener('loadedmetadata', function () {
+			if (!ok) previewWait(fail);
+		});
 		video.addEventListener('canplay', function () { ok = true; previewClearTimer(); });
 		video.addEventListener('playing', function () { ok = true; previewClearTimer(); });
 		video.addEventListener('timeupdate', function () {
@@ -2376,17 +2551,19 @@ function setSource(kind, auto) {
 		return;
 	}
 	if (!previewEnabled('mjpeg')) {
-		if (auto) { previewSnapshot(token); return; }
+		if (auto) { previewSnapshot(token, autoMode === true); return; }
 		previewSet('<p>' + t('mjpeg') + ' — ' + t('off') + '</p>');
-		previewMode('preview_mode_stopped');
+		previewMode('preview_mode_stopped', false);
 		toast('info', t('mjpeg'), t('enabled') + ': OFF');
 		return;
 	}
-	previewMjpeg(token, false);
+	previewMjpeg(token, false, autoMode === true);
 }
 
-/* Auto-start: MP4 first, then MJPEG, then a still frame.  The flags are read
-   from the API instead of the DOM so a stale select cannot break the choice. */
+/* Auto-start: an explicit transport pick wins; otherwise a remembered
+   automatic downgrade is used until it expires; otherwise MP4 first, then
+   MJPEG, then a still frame.  The flags are read from the API instead of the
+   DOM so a stale select cannot break the choice. */
 function autoStartPreview() {
 	previewStop();
 	var token = previewToken;
@@ -2394,7 +2571,13 @@ function autoStartPreview() {
 	var go = function () {
 		if (--left > 0) return;
 		if (token !== previewToken || activeSec !== 'live') return;
-		setSource(previewEnabled('mp4') ? 'mp4' : 'mjpeg', true);
+		var pick = getPreviewPick();
+		if (pick) { setSource(pick, true, false, false); return; }
+		var auto = getPreviewAuto();
+		if (auto) { setSource(auto.kind, true, false, true); return; }
+		if (previewEnabled('mp4')) setSource('mp4', true, false, false);
+		else if (previewEnabled('mjpeg')) setSource('mjpeg', true, false, false);
+		else setSource('snapshot', true, false, false);
 	};
 	getJson('/api/mp4', function (dec) {
 		if (dec && typeof dec.enable === 'boolean') previewCfg.mp4 = dec.enable;
@@ -2417,7 +2600,12 @@ function updateRecordBadge(dec) {
 	setField('record_recording', active ? t('yes') : t('no'));
 	setField('record_start_time', dec.start_time ? dec.start_time : '–');
 	var startBtn = $('rec-start'), stopBtn = $('rec-stop');
-	if (startBtn) startBtn.disabled = active;
+	var health = dec.sd_health || (lastStatus && lastStatus.sd_health) || null;
+	var blocked = health !== null && health !== 'ok';
+	if (startBtn) {
+		startBtn.disabled = active || blocked;
+		startBtn.title = blocked ? (sdHealthLabel(health) + ': ' + sdHealthReason(health)) : '';
+	}
 	if (stopBtn) stopBtn.disabled = !active;
 }
 
@@ -2608,17 +2796,37 @@ function loadStreams() {
 	getJson('/api/streams', function (dec) {
 		var box = $('streams_table');
 		if (!box || !dec || !dec.streams) return;
-		var html = '<table><thead><tr><th>Path</th><th>Codec</th><th>Channel</th><th>' +
-			t('enabled') + '</th></tr></thead><tbody>';
-		for (var i = 0; i < dec.streams.length; i++) {
-			var s = dec.streams[i];
-			html += '<tr><td>' + s.path + '</td><td>' + s.codec + '</td><td>' +
-				s.channel + '</td><td>' + (s.enabled ? t('yes') : t('no')) + '</td></tr>';
-		}
-		html += '</tbody></table><p class="note">Connections: ' + dec.connections +
-			' / ' + dec.max_connections + '</p>';
 		box.className = '';
-		box.innerHTML = html;
+		box.innerHTML = '';
+		var table = document.createElement('table');
+		var thead = document.createElement('thead');
+		var headRow = document.createElement('tr');
+		var heads = ['Path', 'Codec', 'Channel', t('enabled')];
+		for (var h = 0; h < heads.length; h++) {
+			var th = document.createElement('th');
+			th.textContent = heads[h];
+			headRow.appendChild(th);
+		}
+		thead.appendChild(headRow);
+		table.appendChild(thead);
+		var tbody = document.createElement('tbody');
+		for (var i = 0; i < dec.streams.length; i++) {
+			var s = dec.streams[i] || {};
+			var row = document.createElement('tr');
+			var cells = [s.path, s.codec, s.channel, s.enabled ? t('yes') : t('no')];
+			for (var c = 0; c < cells.length; c++) {
+				var td = document.createElement('td');
+				td.textContent = (cells[c] === undefined || cells[c] === null) ? '–' : String(cells[c]);
+				row.appendChild(td);
+			}
+			tbody.appendChild(row);
+		}
+		table.appendChild(tbody);
+		box.appendChild(table);
+		var note = document.createElement('p');
+		note.className = 'note';
+		note.textContent = 'Connections: ' + dec.connections + ' / ' + dec.max_connections;
+		box.appendChild(note);
 	});
 }
 
@@ -2731,22 +2939,120 @@ I18N.en.wifi_scan_empty = "No networks found.";
 I18N.ru.wifi_scan_empty = "Сети не найдены.";
 I18N.en.wifi_scan_timeout = "The scan did not finish; try again.";
 I18N.ru.wifi_scan_timeout = "Сканирование не завершилось; повторите.";
+I18N.en.wifi_scan_error = "Scan failed";
+I18N.ru.wifi_scan_error = "Ошибка сканирования";
+I18N.en.wifi_scan_err_no_adapter = "No USB Wi-Fi adapter is present.";
+I18N.ru.wifi_scan_err_no_adapter = "USB Wi-Fi адаптер не найден.";
+I18N.en.wifi_scan_err_hotspot = "The hotspot is active; switch to station mode first.";
+I18N.ru.wifi_scan_err_hotspot = "Активна точка доступа; сначала переключитесь в режим клиента.";
+I18N.en.wifi_scan_err_supplicant = "wpa_supplicant could not be started.";
+I18N.ru.wifi_scan_err_supplicant = "Не удалось запустить wpa_supplicant.";
+I18N.en.wifi_scan_err_failed = "wpa_cli scan failed.";
+I18N.ru.wifi_scan_err_failed = "wpa_cli не выполнил сканирование.";
+
+/* SD card health, stale reads, preview memory, logs, update banner, DNS. */
+I18N.en.sd_health_ok = "mounted";
+I18N.ru.sd_health_ok = "подключена";
+I18N.en.sd_health_readonly = "read-only";
+I18N.ru.sd_health_readonly = "только чтение";
+I18N.en.sd_health_unmounted = "not mounted";
+I18N.ru.sd_health_unmounted = "не подключена";
+I18N.en.sd_health_unreadable = "unreadable";
+I18N.ru.sd_health_unreadable = "не читается";
+I18N.en.sd_health_unformatted = "unformatted";
+I18N.ru.sd_health_unformatted = "не отформатирована";
+I18N.en.sd_health_absent = "absent";
+I18N.ru.sd_health_absent = "нет карты";
+I18N.en.sd_health_reason_ok = "";
+I18N.ru.sd_health_reason_ok = "";
+I18N.en.sd_health_reason_readonly = "The card is mounted read-only; recording and updates are blocked. Format it or replace the card.";
+I18N.ru.sd_health_reason_readonly = "Карта смонтирована только для чтения; запись и обновление заблокированы. Отформатируйте или замените карту.";
+I18N.en.sd_health_reason_unmounted = "The card is not mounted; mount it in Storage.";
+I18N.ru.sd_health_reason_unmounted = "Карта не смонтирована; подключите её в разделе «Накопитель».";
+I18N.en.sd_health_reason_unreadable = "The card cannot be read; check the system log or replace it.";
+I18N.ru.sd_health_reason_unreadable = "Карта не читается; проверьте системный журнал или замените её.";
+I18N.en.sd_health_reason_unformatted = "The card has no filesystem; format it to use it.";
+I18N.ru.sd_health_reason_unformatted = "На карте нет файловой системы; отформатируйте её.";
+I18N.en.sd_health_reason_absent = "No microSD card is inserted.";
+I18N.ru.sd_health_reason_absent = "microSD-карта не вставлена.";
+I18N.en.format_unsupported = "Format tools are missing from the image.";
+I18N.ru.format_unsupported = "В образе нет утилит форматирования.";
+I18N.en.format_busy = "A storage operation is running or recording is active.";
+I18N.ru.format_busy = "Идёт операция с картой или активна запись.";
+I18N.en.stale_data = "Stale data";
+I18N.ru.stale_data = "Устаревшие данные";
+I18N.en.last_read = "last read";
+I18N.ru.last_read = "последнее чтение";
+I18N.en.status_stale = "Status poll failed; showing the last known values.";
+I18N.ru.status_stale = "Опрос статуса не удался; показаны последние известные значения.";
+I18N.en.preview_auto = "auto";
+I18N.ru.preview_auto = "авто";
+I18N.en.dns_empty_warn = "DNS is empty: NTP, software updates and cloud services will not work without a resolver.";
+I18N.ru.dns_empty_warn = "DNS не указан: без сервера имён не будут работать NTP, обновление ПО и облачные сервисы.";
+I18N.en.ep_status = "status";
+I18N.ru.ep_status = "статус";
+I18N.en.ep_recordings = "recordings";
+I18N.ru.ep_recordings = "записи";
+I18N.en.ep_wifi = "Wi-Fi";
+I18N.ru.ep_wifi = "Wi-Fi";
+I18N.en.ep_vpn = "VPN";
+I18N.ru.ep_vpn = "VPN";
+I18N.en.ep_storage = "storage";
+I18N.ru.ep_storage = "накопитель";
+I18N.en.system_log = "System log";
+I18N.ru.system_log = "Системный журнал";
+I18N.en.log_pause = "Pause";
+I18N.ru.log_pause = "Пауза";
+I18N.en.log_resume = "Resume";
+I18N.ru.log_resume = "Продолжить";
+I18N.en.log_note = "The tail of /var/log/messages (up to 256 KiB), refreshed every 5 seconds while System is open.";
+I18N.ru.log_note = "Хвост /var/log/messages (до 256 КиБ), обновляется каждые 5 секунд, пока открыт раздел «Система».";
+I18N.en.log_missing = "The system log is not available.";
+I18N.ru.log_missing = "Системный журнал недоступен.";
+I18N.en.log_empty = "The log is empty.";
+I18N.ru.log_empty = "Журнал пуст.";
+I18N.en.log_no_match = "No lines match the filter.";
+I18N.ru.log_no_match = "Нет строк по фильтру.";
+I18N.en.upd_banner = "Firmware update in progress. Do not power off the device.";
+I18N.ru.upd_banner = "Идёт обновление прошивки. Не выключайте питание.";
+I18N.en.upd_timeout = "The device did not come back in time; check the system log after it reconnects.";
+I18N.ru.upd_timeout = "Устройство не вернулось вовремя; проверьте системный журнал после восстановления связи.";
+I18N.en.modified = "Modified (camera time)";
+I18N.ru.modified = "Изменено (время камеры)";
 
 /* ============================ storage ============================ */
 function updateStorageFields(dec) {
 	var mounted = dec.sd_mounted === true;
+	var health = dec.health || (mounted ? 'ok' : 'unmounted');
+	var healthy = health === 'ok';
+	var info = sdHealthInfo(health);
 	var badge = $('sd-state');
 	if (badge) {
-		badge.className = 'badge-state ' + (mounted ? 'on' : 'off');
-		badge.textContent = mounted ? t('mounted') : t('absent');
+		badge.className = 'badge-state ' + info[0];
+		badge.textContent = sdHealthLabel(health);
 	}
-	var btn = $('storage_format_btn');
-	if (btn) btn.disabled = !(dec.format_supported === true) || dec.format_busy === true || !mounted;
-	setText('storage_reason', mounted ? '' : (dec.reason || ''));
+	var bn = $('sd-bar');
+	if (!healthy) {
+		setText('storage_total_mb', '–');
+		setText('storage_free_mb', '–');
+		if (bn) bn.style.width = '0';
+	} else {
+		var total = dec.total_mb || 0, free = dec.free_mb || 0;
+		if (bn) bn.style.width = total > 0 ? Math.min(100, (total - free) / total * 100).toFixed(1) + '%' : '0';
+	}
+	var reason = healthy ? '' : (sdHealthReason(health) || dec.reason || '');
+	if (!healthy && dec.fs_errors && dec.fs_errors.length)
+		reason += ' · ' + dec.fs_errors[0];
+	setText('storage_reason', reason);
 
-	var total = dec.total_mb || 0, free = dec.free_mb || 0;
-	var bar = $('sd-bar');
-	if (bar) bar.style.width = total > 0 ? Math.min(100, (total - free) / total * 100).toFixed(1) + '%' : '0';
+	var btn = $('storage_format_btn');
+	if (btn) {
+		var canFormat = dec.format_supported === true && dec.format_busy !== true &&
+			health !== 'absent';
+		btn.disabled = !canFormat;
+		btn.title = canFormat ? '' : (health === 'absent' ? t('sd_health_absent') :
+			(dec.format_supported !== true ? t('format_unsupported') : t('format_busy')));
+	}
 }
 
 function storageAction(action) {
@@ -2776,6 +3082,13 @@ function updateStateText(job) {
 	return label;
 }
 
+var updBannerShown = false;
+function showUpdateBanner(on) {
+	updBannerShown = !!on;
+	var b = $('update-banner');
+	if (b) b.className = updBannerShown ? 'show' : '';
+}
+
 function updateLoad() {
 	getJson('/api/update', function (dec) {
 		if (!dec || dec.error) return;
@@ -2789,6 +3102,10 @@ function updateRender(dec) {
 	var last = dec.last || {};
 	var running = ['uploading', 'fetching', 'staging', 'applying', 'reboot'].indexOf(job.state) >= 0;
 	var blocked = dec.blocked === true || dec.sd_mounted !== true || running;
+	if (job.state === 'applying' || job.state === 'reboot')
+		showUpdateBanner(true);
+	else if (!updReconnectTimer)
+		showUpdateBanner(false);
 
 	setText('upd_current', dec.current_version || '–');
 	var tokenInput = $('upd_token');
@@ -2886,6 +3203,7 @@ function updateApply() {
 		'application/x-www-form-urlencoded', function (dec) {
 			if (!dec || dec.error) return toastError(dec);
 			toast('info', t('upd_rebooting'));
+			showUpdateBanner(true);
 			updateReconnect(prevLast, expected);
 		});
 }
@@ -2922,6 +3240,7 @@ function updateReconnect(prevLast, expected) {
 				if (state === 'error') {
 					clearInterval(updReconnectTimer);
 					updReconnectTimer = null;
+					showUpdateBanner(false);
 					updateRender(dec);
 					toast('err', t('upd_failed'), dec.job.message || '');
 					return;
@@ -2929,6 +3248,7 @@ function updateReconnect(prevLast, expected) {
 				if (fresh) {
 					clearInterval(updReconnectTimer);
 					updReconnectTimer = null;
+					showUpdateBanner(false);
 					updateRender(dec);
 					toast(dec.last.ok ? 'ok' : 'err',
 						dec.last.ok ? t('upd_ok') : t('upd_failed'),
@@ -2939,6 +3259,8 @@ function updateReconnect(prevLast, expected) {
 			if (tries >= 60) {
 				clearInterval(updReconnectTimer);
 				updReconnectTimer = null;
+				showUpdateBanner(false);
+				toast('err', t('upd_failed'), t('upd_timeout'));
 			}
 		});
 	}, 5000);
@@ -2967,11 +3289,24 @@ function refreshRecordings() {
 		if (!body) return;
 		body.innerHTML = '';
 		if (!dec || dec.error) {
-			setText('archive-usage', (dec && dec.hint) ? dec.hint : t('apply_failed'));
+			setStale('recordings', true);
+			var why = dec ? (dec.reason || dec.hint || '') : '';
+			if (!why) why = t('apply_failed');
+			var errRow = document.createElement('tr');
+			var errCell = document.createElement('td');
+			errCell.colSpan = 4;
+			errCell.className = 'hint stale-hint';
+			errCell.textContent = why + (dec && dec.hint && dec.reason &&
+				dec.hint !== dec.reason ? ' (' + dec.hint + ')' : '');
+			errRow.appendChild(errCell);
+			body.appendChild(errRow);
+			setText('archive-usage', why);
 			if (bar) bar.style.width = '0';
-			if (count) { count.className = 'badge-state off'; count.textContent = '0'; }
+			if (count) { count.className = 'badge-state warn'; count.textContent = '–'; }
 			return;
 		}
+		lastGood.recordings = Date.now();
+		setStale('recordings', false);
 		if (!dec.files || !dec.files.length) {
 			var tr = document.createElement('tr');
 			var td = document.createElement('td');
@@ -2990,7 +3325,8 @@ function refreshRecordings() {
 				size.className = 'num';
 				size.textContent = formatSize(f.size);
 				var when = document.createElement('td');
-				when.textContent = fmtTime(f.mtime);
+				when.textContent = f.camera_time || fmtTime(f.mtime);
+				if (f.camera_time) when.title = fmtTime(f.mtime);
 				var act = document.createElement('td');
 				act.className = 'num';
 				var dl = document.createElement('a');
@@ -3112,6 +3448,7 @@ function updateWifiFields() {
 	if ($('wifi_sta_row')) $('wifi_sta_row').style.display = staOn ? '' : 'none';
 	if ($('wifi_psk_row')) $('wifi_psk_row').style.display = staOn ? '' : 'none';
 	if ($('wifi-scan-list')) $('wifi-scan-list').style.display = staOn ? '' : 'none';
+	if ($('wifi-scan-status')) $('wifi-scan-status').style.display = staOn ? '' : 'none';
 	for (i = 0; i < ids.length; i++)
 		if ($(ids[i])) $(ids[i]).disabled = dhcp !== 'off';
 }
@@ -3131,17 +3468,34 @@ function updateWifiCard(dec) {
 	updateWifiFields();
 }
 
-function wifiScanRender(dec) {
+function wifiScanSetBusy(on) {
+	var b = $('wifi-scan-btn');
+	if (b) b.disabled = !!on;
+}
+
+function wifiScanStatus(msg, isError) {
+	var el = $('wifi-scan-status');
+	if (!el) return;
+	el.textContent = msg || '';
+	el.className = 'hint' + (isError ? ' stale-hint' : '');
+}
+
+function wifiScanErrorText(dec) {
+	var code = (dec && (dec.code || dec.error)) || '';
+	code = String(code).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+	if (code === 'no_wlan0') code = 'no_adapter';
+	if (code === 'ap_active') code = 'hotspot';
+	var key = 'wifi_scan_err_' + code;
+	var msg = t(key);
+	if (msg === key) msg = (dec && (dec.reason || dec.message)) || t('wifi_scan_error');
+	return msg;
+}
+
+function wifiScanRenderList(list) {
 	var box = $('wifi-scan-list');
 	if (!box) return;
 	box.innerHTML = '';
-	var list = (dec && dec.results) || [];
 	var shown = 0, i;
-
-	if (!list.length) {
-		box.textContent = t('wifi_scan_empty');
-		return;
-	}
 	for (i = 0; i < list.length && shown < 10; i++) {
 		var r = list[i];
 		if (!r || !r.ssid) continue;
@@ -3161,24 +3515,61 @@ function wifiScanRender(dec) {
 		box.appendChild(document.createTextNode(' '));
 		shown++;
 	}
-	if (!shown) box.textContent = t('wifi_scan_empty');
+	return shown;
+}
+
+function wifiScanRender(dec) {
+	if (!dec) { wifiScanStatus(t('wifi_scan_error'), true); return; }
+	if (dec.state === 'error' || dec.error) {
+		/* Keep the previous list: a failed retry does not prove the networks
+		 * disappeared. */
+		wifiScanStatus(wifiScanErrorText(dec), true);
+		return;
+	}
+	var list = (dec && dec.results) || [];
+	if (!list.length || !wifiScanRenderList(list)) {
+		setText('wifi-scan-list', '');
+		wifiScanStatus(t('wifi_scan_empty'), false);
+		return;
+	}
+	wifiScanStatus('', false);
 }
 
 function wifiScanPoll(n) {
-	if (n > 15) { setText('wifi-scan-list', t('wifi_scan_timeout')); return; }
+	if (n > 15) {
+		wifiScanSetBusy(false);
+		wifiScanStatus(t('wifi_scan_timeout'), true);
+		return;
+	}
 	wifiScanTimer = setTimeout(function () {
 		getJson('/api/wifi/scan', function (dec) {
-			if (dec && dec.state === 'done') { wifiScanRender(dec); return; }
+			if (!dec) { wifiScanPoll(n + 1); return; }
+			if (dec.error || dec.state === 'error') {
+				wifiScanSetBusy(false);
+				wifiScanStatus(wifiScanErrorText(dec), true);
+				return;
+			}
+			if (dec.state === 'done') {
+				wifiScanSetBusy(false);
+				wifiScanRender(dec);
+				return;
+			}
 			wifiScanPoll(n + 1);
 		});
 	}, 1000);
 }
 
 function wifiScan() {
+	if (wifiScanTimer) { clearTimeout(wifiScanTimer); wifiScanTimer = null; }
+	wifiScanSetBusy(true);
+	wifiScanStatus(t('wifi_scanning'), false);
 	getJson('/api/wifi?scan=1', function (dec) {
-		if (!dec || dec.error) { toastError(dec); return; }
-		setText('wifi-scan-list', t('wifi_scanning'));
-		if (wifiScanTimer) clearTimeout(wifiScanTimer);
+		if (!dec || dec.error) {
+			wifiScanSetBusy(false);
+			wifiScanStatus(wifiScanErrorText(dec), true);
+			if (dec) toastError(dec);
+			return;
+		}
 		wifiScanPoll(0);
 	});
 }
@@ -3229,7 +3620,13 @@ function vpnTypeChange() {
 
 function vpnLoad() {
 	getJson('/api/vpn', function (dec) {
-		if (dec && !dec.error) vpnLast = dec;
+		if (dec && !dec.error) {
+			vpnLast = dec;
+			lastGood.vpn = Date.now();
+			setStale('vpn', false);
+		} else {
+			setStale('vpn', true);
+		}
 		vpnRender();
 	});
 }
@@ -3242,6 +3639,20 @@ function vpnRender() {
 	var available = $('vpn-available');
 	var a = (dec && dec.available) || {};
 	var toolsOk = a.helper && (a.wg || a.awg_bin || a.ovpn_bin);
+
+	var staleBox = $('vpn-live');
+	if (staleBox) staleBox.className = 'tel-grid' + (staleState.vpn ? ' stale' : '');
+	var staleTip = $('vpn-stale');
+	if (staleTip) {
+		if (staleState.vpn) {
+			staleTip.style.display = '';
+			staleTip.textContent = t('stale_data') + ' · ' + t('last_read') + ' ' +
+				(lastGood.vpn ? fmtClock(lastGood.vpn) : '–');
+		} else {
+			staleTip.style.display = 'none';
+			staleTip.textContent = '';
+		}
+	}
 
 	if (available) {
 		available.className = 'badge-state ' + (toolsOk ? 'on' : 'off');
@@ -3350,7 +3761,14 @@ function vpnPoll() {
 	vpnPollTimer = setInterval(function () {
 		tries++;
 		getJson('/api/vpn', function (dec) {
-			if (dec && !dec.error) { vpnLast = dec; vpnRender(); }
+			if (dec && !dec.error) {
+				vpnLast = dec;
+				lastGood.vpn = Date.now();
+				setStale('vpn', false);
+			} else {
+				setStale('vpn', true);
+			}
+			vpnRender();
 			var p = vpnFind(vpnProfile());
 			if (tries >= 15 || (p && p.state === 'up')) {
 				clearInterval(vpnPollTimer);
@@ -3530,13 +3948,24 @@ function updateSleepCard(s) {
 
 function renderStatus(d) {
 	if (!d) return;
-	if (d.ip) setText('sb_ip', d.ip);
-	if (d.uptime) setText('sb_uptime', d.uptime);
-	if (d.loadavg && d.loadavg.length) setText('sb_load', Number(d.loadavg[0]).toFixed(2));
-	if (d.temp) setText('sb_temp', d.temp);
-	if (d.features) setText('sb_sd', d.features.sd ? t('mounted') : t('absent'));
+	if (has(d, 'ip')) setText('sb_ip', d.ip || '–');
+	if (has(d, 'uptime')) setText('sb_uptime', d.uptime || '–');
+	if (has(d, 'loadavg')) {
+		if (d.loadavg && d.loadavg.length) {
+			setText('sb_load', Number(d.loadavg[0]).toFixed(2));
+			setText('status_loadavg', d.loadavg.join(' / '));
+		} else {
+			setText('sb_load', '–');
+			setText('status_loadavg', '–');
+		}
+	}
+	if (has(d, 'temp')) setText('sb_temp', (d.temp === null || d.temp === undefined) ? '–' : d.temp);
+	if (d.features) {
+		var sdH = d.sd_health ? sdHealthLabel(d.sd_health) :
+			(d.features.sd ? t('mounted') : t('absent'));
+		setText('sb_sd', sdH);
+	}
 	if (d.sleep) updateSleepCard(d.sleep);
-	if (d.loadavg) setText('status_loadavg', d.loadavg.join(' / '));
 	var chips = $('status_features');
 	if (chips && d.features) {
 		chips.innerHTML = '';
@@ -3602,6 +4031,81 @@ function changePassword() {
 		});
 }
 
+/* ============================ system log ============================ */
+var logPaused = false, logLoaded = false, logText = null, logError = '';
+
+function toggleLogPause() {
+	logPaused = !logPaused;
+	var b = $('log-pause-btn');
+	if (b) b.textContent = logPaused ? t('log_resume') : t('log_pause');
+	if (!logPaused) loadLog();
+}
+
+function loadLog(force) {
+	if (logPaused && !force) return;
+	var req = new XMLHttpRequest();
+	req.open('GET', '/api/log');
+	req.onreadystatechange = function () {
+		if (req.readyState !== 4) return;
+		logLoaded = true;
+		var ct = req.getResponseHeader('Content-Type') || '';
+		var text = req.responseText || '';
+		if (req.status === 200 && ct.indexOf('application/json') !== 0) {
+			logText = text;
+			logError = '';
+		} else {
+			var dec = null;
+			try { dec = JSON.parse(text); } catch (e) {}
+			logText = null;
+			logError = (dec && dec.reason) || t('log_missing');
+		}
+		renderLog();
+	};
+	req.send(null);
+}
+
+function renderLog() {
+	var view = $('log_view');
+	if (!view) return;
+	view.innerHTML = '';
+	if (logText === null) {
+		var miss = document.createElement('div');
+		miss.className = 'hint stale-hint';
+		miss.textContent = logError || t('log_missing');
+		view.appendChild(miss);
+		return;
+	}
+	if (!logText.length) {
+		var empty = document.createElement('div');
+		empty.className = 'hint';
+		empty.textContent = t('log_empty');
+		view.appendChild(empty);
+		return;
+	}
+	var lines = logText.split(/\r?\n/);
+	if (lines.length && lines[lines.length - 1] === '') lines.pop();
+	var filter = ($('log_filter') ? $('log_filter').value : '').trim().toLowerCase();
+	if (filter) {
+		lines = lines.filter(function (line) {
+			return line.toLowerCase().indexOf(filter) >= 0;
+		});
+	}
+	if (!lines.length) {
+		var nomatch = document.createElement('div');
+		nomatch.className = 'hint';
+		nomatch.textContent = t('log_no_match');
+		view.appendChild(nomatch);
+		return;
+	}
+	if (lines.length > 400) lines = lines.slice(lines.length - 400);
+	for (var i = 0; i < lines.length; i++) {
+		var row = document.createElement('div');
+		row.textContent = lines[i];
+		view.appendChild(row);
+	}
+	if (!logPaused) view.scrollTop = view.scrollHeight;
+}
+
 function importConfig(input) {
 	var file = input.files && input.files[0];
 	if (!file) return;
@@ -3615,7 +4119,11 @@ function importConfig(input) {
 		var dec = null;
 		try { dec = JSON.parse(req.responseText); } catch (e) {}
 		if (!dec || dec.error) toastError(dec);
-		else { toast('ok', t('import_ok')); showRestartHint(true); }
+		else {
+			toast('ok', t('import_ok'));
+			showRestartHint(has(dec, 'restart_required') ?
+				dec.restart_required === true : true);
+		}
 		input.value = '';
 	};
 	req.send(form);
@@ -4127,7 +4635,7 @@ function loadSection(name) {
 	if (name === 'streams') loadStreams();
 	if (name === 'events') loadModels();
 	if (name === 'network') vpnLoad();
-	if (name === 'system') updateLoad();
+	if (name === 'system') { updateLoad(); loadLog(true); }
 	if (name === 'live') focusPoll();
 }
 
@@ -4154,6 +4662,9 @@ function showSection(name) {
 		vpnLoad();
 		apiRead('wifi');
 		apiRead('mdns');
+	} else if (name === 'system') {
+		updateLoad();
+		loadLog(true);
 	}
 	poll();
 	if (name === 'live') autoStartPreview();
@@ -4164,7 +4675,11 @@ function onApplyClick(g) {
 		if ($('network_mode').value === 'static' &&
 			(!$('network_ipaddr').value || !$('network_netmask').value))
 			return toast('err', t('network_static_required'));
-		if (!confirm(t('network_confirm'))) return;
+		var netMsg = t('network_confirm');
+		if ($('network_mode').value === 'static' &&
+			!($('network_dns').value || '').trim())
+			netMsg = t('dns_empty_warn') + '\n\n' + netMsg;
+		if (!confirm(netMsg)) return;
 	}
 	if (g === 'wifi') {
 		var wmode = $('wifi_mode').value;
@@ -4175,7 +4690,11 @@ function onApplyClick(g) {
 		if ($('wifi_dhcp').value === 'off' &&
 			(!$('wifi_ipaddr').value || !$('wifi_netmask').value))
 			return toast('err', t('network_static_required'));
-		if (!confirm(t('wifi_confirm'))) return;
+		var wifiMsg = t('wifi_confirm');
+		if ($('wifi_dhcp').value === 'off' &&
+			!($('wifi_dns').value || '').trim())
+			wifiMsg = t('dns_empty_warn') + '\n\n' + wifiMsg;
+		if (!confirm(wifiMsg)) return;
 	}
 	applyGroup(g);
 }
@@ -4266,6 +4785,9 @@ function init() {
 	every5s();
 	setInterval(every5s, 5000);
 	setInterval(poll, 2000);
+	setInterval(function () {
+		if (activeSec === 'system' && !logPaused) loadLog();
+	}, 5000);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

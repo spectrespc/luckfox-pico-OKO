@@ -571,15 +571,25 @@ apply_all() {
 	return $_rc
 }
 
+write_scan_error() {
+	# Keep the scan cache honest: a failed retry must not leave the WebUI
+	# polling until the 15 s timeout or show "no networks".
+	_tmp="$SCAN_CACHE.tmp.$$"
+	printf '{"state":"error","timestamp":%s,"code":"%s","message":"%s","results":[]}' \
+		"$(date +%s)" "$1" "$2" > "$_tmp" && mv "$_tmp" "$SCAN_CACHE"
+}
+
 do_scan() {
 	_want_json=$1
 
 	if ! wlan_present; then
 		echo "no wlan0" >&2
+		write_scan_error "no-adapter" "no wlan0"
 		return 1
 	fi
 	if ap_active; then
 		echo "ap_active" >&2
+		write_scan_error "hotspot" "ap_active"
 		return 1
 	fi
 	if [ -z "$(wpa_state)" ]; then
@@ -591,6 +601,7 @@ do_scan() {
 		wpa_supplicant -B -i "$WLAN" -c "$WPA_CONF" -D nl80211 \
 			-P "$RUN/wpa_supplicant-wlan0.pid" >/dev/null 2>&1 || {
 			echo "wpa_supplicant failed" >&2
+			write_scan_error "supplicant-failed" "wpa_supplicant failed"
 			return 1
 		}
 		sleep 1
@@ -598,6 +609,7 @@ do_scan() {
 
 	wpa_cli -i "$WLAN" scan >/dev/null 2>&1 || {
 		echo "scan failed" >&2
+		write_scan_error "scan-failed" "scan failed"
 		return 1
 	}
 	# The driver needs several seconds; wait until wpa_supplicant leaves the

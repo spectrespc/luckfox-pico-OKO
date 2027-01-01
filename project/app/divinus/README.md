@@ -44,6 +44,9 @@
   PasswordDigest).
 - `tests/shine_slots_test.c` — хостовый тест длины MP3-кадров `lib/shine`
   (`bc74d623`: совпадение с полем length в заголовке кадра на 16/32 кГц).
+- `tests/sd_health_test.c` — хостовый тест разбора `/proc/mounts` (включая
+  `ro`) и таблицы вердиктов SD (`ok/readonly/unmounted/unreadable/unformatted/
+  absent`) из `source/src/sd_health.c`.
 - `source/src/analytics/` — OKO-модуль NPU-аналитики (`yolo.c`,
   `yolo_postprocess.c`, `models.c`).
 - `source/` — вендорские исходники без `.git`; `build.sh` и `remote.sh` upstream не
@@ -570,7 +573,51 @@ gcc -std=gnu99 -Wall -Wextra -Wno-parentheses \
     project/app/divinus/tests/shine_slots_test.c \
     project/app/divinus/source/src/lib/shine/[a-z]*.c \
     -lm -o /tmp/shine_slots_test && /tmp/shine_slots_test
+gcc -std=gnu99 -Wall -Wextra -O2 \
+    -Iproject/app/divinus/source/src \
+    project/app/divinus/tests/sd_health_test.c \
+    project/app/divinus/source/src/sd_health.c \
+    -o /tmp/sd_health_test && /tmp/sd_health_test
 ```
+
+## OKO: WebUI и API по идеям `OpenIPC/majestic-webui` (2027-01-01)
+
+Точечно перенесены инженерные правила и UX-идеи `majestic-webui` (без кода и
+схем):
+- `source/src/sd_health.c/.h`: вердикт microSD `ok/readonly/unmounted/
+  unreadable/unformatted/absent`; `/api/storage` отдаёт `health`, `probe`
+  (`ok|failed|skipped`), `fs_errors` (до трёх строк `dmesg` только для
+  нездоровых состояний) и при явном `GET /api/storage?probe=1` проверяет
+  запись временного файла в `/mnt/sdcard`; `blocked/reason` теперь следуют
+  вердикту. `oko-sdcard mount` различает `unformatted` и `mount-failed`,
+  `oko-sdcard format` после монтирования пишет метку, `sync`, читает обратно
+  (`verify-failed` при несовпадении) и по `OKO_SD_VERIFY_LADDER=1` проходит
+  ladder 4/8/16/32/64 МиБ. Запись (`record.c`, `gating.c`) блокируется на
+  `ro`-карте; `/api/status` и `/api/record` дополнительно отдают `sd_health`.
+- Три-значная семантика: `/api/status` печатает `temp:null` при `isnan` и
+  `sd_free_mb/sd_total_mb:null` без надёжного места (read-only/отсутствие),
+  `recordings[].camera_time` — локальное время камеры в формате
+  `YYYY-MM-DD HH:MM:SS`; UI показывает `–`, помечает устаревшие чтения
+  (`#stale-note`, класс `.stale`, `#vpn-stale`), при ошибке архива ставит
+  badge `–` и строку с причиной, а `wifiScan*` различает `error/empty/timeout`
+  (кэш `oko-wifi scan` пишет `{"state":"error","code":...}` и не затирает
+  прошлый список).
+- Структурированный перезапуск: ответы `/api/mp4`, `/api/substream`,
+  `/api/venc`, `/api/rtsp`, `/api/onvif`, `/api/eptz`, `/api/rotate`,
+  `/api/yolo`, `/api/ivs`, `/api/hdr`, `/api/time`, `/api/sleep` и
+  `/api/cmd/import` содержат `restart_required:true|false`; WebUI больше не
+  разбирает текст `note` регуляркой.
+- Предпросмотр: `localStorage` `divinus.preview_pick` (явный выбор
+  mp4/mjpeg/snapshot) и `divinus.preview_auto` (`{kind,until}`, TTL 6 ч)
+  пишется только при реальном сбое, сбрасывается при изменении `mp4`/`mjpeg`,
+  окно ожидания первого кадра 12 с (продлевается по `loadedmetadata`), бейдж
+  источника показывает `· авто`.
+- Прочее: карточка «Системный журнал» в «Системе» (`GET /api/log` — inline
+  tail `/var/log/messages` до 256 КиБ, обновление/пауза/фильтр/скачать,
+  различает отсутствие файла и пустой журнал); постоянный баннер обновления ПО
+  на время прошивки и ожидания возврата (неудачный опрос не считается
+  ошибкой); предупреждение о пустом DNS для статического IP/Wi-Fi в EN/RU;
+  `loadStreams()` строит таблицу через DOM/`textContent`.
 
 ## Портированные исправления upstream (2026-12-31)
 

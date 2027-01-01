@@ -1,6 +1,7 @@
 #include "server.h"
 
 #include <dirent.h>
+#include <math.h>
 #include <net/if.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
@@ -20,6 +21,7 @@
 #include "ivs_events.h"
 #include "mqtt_post.h"
 #include "ntp.h"
+#include "sd_health.h"
 #include "update.h"
 #include "vpn.h"
 #include "wifi.h"
@@ -189,27 +191,163 @@ static bool storage_format_supported(void) {
     return storageToolsAvailable;
 }
 
-static void storage_read_state(char *device, size_t deviceSize,
-    char *fs, size_t fsSize) {
+typedef struct {
+    int present;                /* -1 unknown, 0 absent, 1 present */
+    char device[64];
+    char fs[16];
+    char error[32];
+} storage_state_t;
+
+static storage_state_t storage_read_state(void) {
+    storage_state_t state;
     FILE *file;
     char line[128];
 
-    if (deviceSize) device[0] = '\0';
-    if (fsSize) fs[0] = '\0';
+    memset(&state, 0, sizeof(state));
+    state.present = -1;
     file = fopen("/run/oko-sd.state", "r");
-    if (!file) return;
+    if (!file) return state;
 
     while (fgets(line, sizeof(line), file)) {
         char *value = strchr(line, '=');
         if (!value) continue;
         *value++ = '\0';
         value[strcspn(value, "\r\n")] = '\0';
-        if (!strcmp(line, "device") && deviceSize)
-            snprintf(device, deviceSize, "%s", value);
-        else if (!strcmp(line, "fs") && fsSize)
-            snprintf(fs, fsSize, "%s", value);
+        if (!strcmp(line, "device"))
+            snprintf(state.device, sizeof(state.device), "%s", value);
+        else if (!strcmp(line, "fs"))
+            snprintf(state.fs, sizeof(state.fs), "%s", value);
+        else if (!strcmp(line, "error"))
+            snprintf(state.error, sizeof(state.error), "%s", value);
+        else if (!strcmp(line, "present"))
+            state.present = !strcmp(value, "1") ? 1 :
+                (!strcmp(value, "0") ? 0 : -1);
     }
     fclose(file);
+    return state;
+}
+
+/* Writes a short random token, syncs it and reads it back.  Returns 0 on
+ * success or the errno of the failed step. */
+static int storage_write_probe(void) {
+    char path[160], token[80], readback[80];
+    unsigned int seed = (unsigned int)time(NULL) ^ (unsigned int)getpid();
+    int fd, saved = 0;
+    ssize_t n;
+
+    snprintf(path, sizeof(path), "/mnt/sdcard/.oko-health-%d.tmp", (int)getpid());
+    snprintf(token, sizeof(token), "oko-health-%u\n", seed);
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return errno ? errno : EIO;
+    n = write(fd, token, strlen(token));
+    if (n != (ssize_t)strlen(token)) saved = errno ? errno : EIO;
+    if (!saved && fsync(fd)) saved = errno ? errno : EIO;
+    if (close(fd) && !saved) saved = errno ? errno : EIO;
+    if (!saved) {
+        fd = open(path, O_RDONLY);
+        if (fd < 0) saved = errno ? errno : EIO;
+        else {
+            n = read(fd, readback, sizeof(readback) - 1);
+            if (n < 0) saved = errno ? errno : EIO;
+            else {
+                readback[n] = '\0';
+                if (strcmp(readback, token)) saved = EIO;
+            }
+            close(fd);
+        }
+    }
+    unlink(path);
+    return saved;
+}
+
+static sd_health_t storage_health_now(bool probe, int *probe_errno_out,
+    bool *mounted_out, bool *readonly_out) {
+    bool mounted = false, readonly = false;
+    storage_state_t state = storage_read_state();
+    int probe_errno = -1;
+
+    sd_health_mount_status("/proc/mounts", &mounted, &readonly);
+    if (probe && mounted && !readonly)
+        probe_errno = storage_write_probe();
+    if (probe_errno_out) *probe_errno_out = probe_errno;
+    if (mounted_out) *mounted_out = mounted;
+    if (readonly_out) *readonly_out = readonly;
+    return sd_health_eval(mounted, readonly, state.present, state.error,
+        probe_errno);
+}
+
+static bool storage_dmesg_relevant(const char *line) {
+    static const char *patterns[] = {
+        "I/O error", "Buffer I/O error", "Remounting filesystem read-only",
+        "EXT4-fs error", "FAT-failed", "FAT-fs", "mmc0: error",
+        "mmc1: error", "mmc0: Timeout", "mmc1: Timeout", "mmcblk0: error",
+        "mmcblk1: error", NULL
+    };
+
+    for (int i = 0; patterns[i]; i++)
+        if (strstr(line, patterns[i])) return true;
+    return false;
+}
+
+/* Collects up to three recent kernel lines that confirm a storage failure.
+ * Only called for an unhealthy verdict; the output is a JSON array. */
+static void storage_fs_errors_json(char *out, size_t size) {
+    char lines[3][192];
+    int count = 0;
+    FILE *pipe;
+    char line[512];
+    size_t used = 0;
+
+    if (!out || size < 3) return;
+    out[0] = '['; out[1] = '\0'; used = 1;
+    pipe = popen("dmesg 2>/dev/null", "r");
+    if (!pipe) { snprintf(out, size, "[]"); return; }
+    while (fgets(line, sizeof(line), pipe)) {
+        char *start;
+        size_t len;
+        if (!storage_dmesg_relevant(line)) continue;
+        start = line;
+        while (*start == ' ' || *start == '\t') start++;
+        len = strlen(start);
+        while (len && (start[len - 1] == '\n' || start[len - 1] == '\r' ||
+            start[len - 1] == ' ' || start[len - 1] == '\t'))
+            start[--len] = '\0';
+        if (!len) continue;
+        if (count == 3) {
+            memmove(lines[0], lines[1], sizeof(lines[0]));
+            memmove(lines[1], lines[2], sizeof(lines[1]));
+            count = 2;
+        }
+        snprintf(lines[count], sizeof(lines[count]), "%.160s", start);
+        count++;
+    }
+    pclose(pipe);
+
+    for (int i = 0; i < count && used + 8 < size; i++) {
+        char escaped[192 * 6 + 1];
+        int written;
+        escape_json(escaped, lines[i], sizeof(escaped));
+        written = snprintf(out + used, size - used, "%s\"%s\"",
+            i ? "," : "", escaped);
+        if (written < 0 || (size_t)written >= size - used) break;
+        used += (size_t)written;
+    }
+    if (used + 2 < size) {
+        out[used++] = ']';
+        out[used] = '\0';
+    }
+}
+
+static const char *storage_health_reason(sd_health_t health) {
+    switch (health) {
+        case SD_HEALTH_OK: return "";
+        case SD_HEALTH_READONLY: return "the microSD card is mounted read-only";
+        case SD_HEALTH_UNMOUNTED: return "the microSD card is not mounted";
+        case SD_HEALTH_UNREADABLE: return "the microSD card cannot be read";
+        case SD_HEALTH_UNFORMATTED: return "the microSD card has no filesystem";
+        case SD_HEALTH_ABSENT: return "no microSD card";
+    }
+    return "microSD state is unknown";
 }
 
 static int capture_command(const char *command, char *output, size_t outputSize) {
@@ -1886,6 +2024,25 @@ void respond_request(http_request_t *req) {
         return;
     }
 
+    /* OKO: inline syslog tail for the System log card.  GET /api/cmd?log stays
+     * the downloadable attachment variant. */
+    if (EQUALS(req->uri, "/api/log")) {
+        struct stat st;
+        if (!EQUALS(req->method, "GET")) {
+            send_http_error(req->clntFd, 405);
+            return;
+        }
+        if (stat("/var/log/messages", &st) || !S_ISREG(st.st_mode)) {
+            reply_error(req->clntFd, "unavailable",
+                "the system log is not available",
+                "syslogd writes /var/log/messages on this image");
+            return;
+        }
+        send_stream_file(req->clntFd, "/var/log/messages",
+            "text/plain; charset=utf-8", "divinus.log", false, 256 * 1024);
+        return;
+    }
+
     if (EQUALS(req->uri, "/api/cmd")) {
         int result = -1, doReboot = 0, doExport = 0, doLog = 0;
         if (req->query) {
@@ -2059,7 +2216,7 @@ void respond_request(http_request_t *req) {
         {
             char body[320];
             int len = snprintf(body, sizeof(body),
-                "{\"imported\":true,\"bytes\":%zu,"
+                "{\"imported\":true,\"bytes\":%zu,\"restart_required\":true,"
                 "\"note\":\"the imported configuration applies after restart\"}",
                 imported_len);
             HAL_INFO("server", "Imported configuration (%zu bytes)\n", imported_len);
@@ -2640,12 +2797,14 @@ void respond_request(http_request_t *req) {
             "\r\n"
             "{\"enable\":%s,\"width\":%d,\"height\":%d,\"fps\":%d,\"gop\":%d,"
             "\"h265\":%s,\"mode\":\"%s\",\"profile\":\"%s\",\"bitrate\":%d,"
-            "\"resolution_mode\":\"%s\",\"applied\":\"%s\"%s}",
+            "\"resolution_mode\":\"%s\",\"applied\":\"%s\","
+            "\"restart_required\":%s%s}",
             app_config.mp4_enable ? "true" : "false", app_config.mp4_width, app_config.mp4_height,
             app_config.mp4_fps, app_config.mp4_gop, h265, mode, profile, app_config.mp4_bitrate,
             app_config.venc_resolution_live ? "live" : "restart",
             liveResize ? "live-resize" : live ? "live" :
-            (restart ? "restart" : "false"), note);
+            (restart ? "restart" : "false"),
+            restart ? "true" : "false", note);
         send_and_close(req->clntFd, response, respLen);
         if (restart) {
             app_config_save();
@@ -2655,6 +2814,11 @@ void respond_request(http_request_t *req) {
     }
 
     if (EQUALS(req->uri, "/api/rtsp")) {
+        unsigned short oldPort = app_config.rtsp_port;
+        char oldCodec[sizeof(app_config.rtsp_audio_codec)];
+        snprintf(oldCodec, sizeof(oldCodec), "%s", app_config.rtsp_audio_codec);
+        bool restartRequired = false;
+
         if (req->query) {
             char *remain;
             while (req->query) {
@@ -2683,6 +2847,8 @@ void respond_request(http_request_t *req) {
                     }
                 }
             }
+            restartRequired = oldPort != app_config.rtsp_port ||
+                strcmp(oldCodec, app_config.rtsp_audio_codec) != 0;
         }
         char esc_user[sizeof(app_config.rtsp_auth_user) * 6 + 1];
         char esc_codec[sizeof(app_config.rtsp_audio_codec) * 6 + 1];
@@ -2694,13 +2860,16 @@ void respond_request(http_request_t *req) {
             "Connection: close\r\n"
             "\r\n"
             "{\"enable\":%s,\"enable_auth\":%s,\"port\":%d,\"auth_user\":\"%s\",\"audio_codec\":\"%s\","
+            "\"restart_required\":%s,"
             "\"note\":\"port and codec changes apply after restart\"}",
             app_config.rtsp_enable ? "true" : "false", app_config.rtsp_enable_auth ? "true" : "false",
-            app_config.rtsp_port, esc_user, esc_codec);
+            app_config.rtsp_port, esc_user, esc_codec,
+            restartRequired ? "true" : "false");
         send_and_close(req->clntFd, response, respLen);
         return;
     }
     if (EQUALS(req->uri, "/api/onvif")) {
+        bool restartRequired = false;
         if (req->query) {
             while (req->query) {
                 char *value = split(&req->query, "&");
@@ -2708,14 +2877,21 @@ void respond_request(http_request_t *req) {
                 char *key = split(&value, "=");
                 if (!key || !*key || !value || !*value) continue;
                 unescape_uri(value);
-                if (EQUALS(key, "enable"))
-                    app_config.onvif_enable = EQUALS_CASE(value, "true") || EQUALS(value, "1");
-                else if (EQUALS(key, "enable_auth"))
-                    app_config.onvif_enable_auth = EQUALS_CASE(value, "true") || EQUALS(value, "1");
-                else if (EQUALS(key, "auth_user"))
+                if (EQUALS(key, "enable")) {
+                    bool v = EQUALS_CASE(value, "true") || EQUALS(value, "1");
+                    if (v != (app_config.onvif_enable != 0)) restartRequired = true;
+                    app_config.onvif_enable = v;
+                } else if (EQUALS(key, "enable_auth")) {
+                    bool v = EQUALS_CASE(value, "true") || EQUALS(value, "1");
+                    if (v != (app_config.onvif_enable_auth != 0)) restartRequired = true;
+                    app_config.onvif_enable_auth = v;
+                } else if (EQUALS(key, "auth_user")) {
+                    if (strcmp(app_config.onvif_auth_user, value)) restartRequired = true;
                     strncpy(app_config.onvif_auth_user, value, sizeof(app_config.onvif_auth_user) - 1);
-                else if (EQUALS(key, "auth_pass"))
+                } else if (EQUALS(key, "auth_pass")) {
+                    if (strcmp(app_config.onvif_auth_pass, value)) restartRequired = true;
                     strncpy(app_config.onvif_auth_pass, value, sizeof(app_config.onvif_auth_pass) - 1);
+                }
             }
         }
         char esc_onvif_user[sizeof(app_config.onvif_auth_user) * 6 + 1];
@@ -2725,9 +2901,10 @@ void respond_request(http_request_t *req) {
             "Content-Type: application/json;charset=UTF-8\r\n"
             "Connection: close\r\n"
             "\r\n"
-            "{\"enable\":%s,\"enable_auth\":%s,\"auth_user\":\"%s\",\"note\":\"applies after restart\"}",
+            "{\"enable\":%s,\"enable_auth\":%s,\"auth_user\":\"%s\","
+            "\"restart_required\":%s,\"note\":\"applies after restart\"}",
             app_config.onvif_enable ? "true" : "false", app_config.onvif_enable_auth ? "true" : "false",
-            esc_onvif_user);
+            esc_onvif_user, restartRequired ? "true" : "false");
         send_and_close(req->clntFd, response, respLen);
         return;
     }
@@ -3063,10 +3240,14 @@ void respond_request(http_request_t *req) {
                 gating_result gate = { false,
                     storageBusy ?
                         "storage is busy with another operation" :
-                        "recording requires a mounted microSD card",
+                        (gating_sd_readonly() ?
+                            "the microSD card is mounted read-only" :
+                            "recording requires a mounted microSD card"),
                     storageBusy ?
                         "wait for the format/unmount operation to finish" :
-                        "insert a card formatted as vfat; local storage is not used" };
+                        (gating_sd_readonly() ?
+                            "back up the card and format it in Storage" :
+                            "insert a card formatted as vfat; local storage is not used") };
                 gating_block(req, gate);
                 return;
             }
@@ -3086,13 +3267,14 @@ void respond_request(http_request_t *req) {
             "{\"recording\":%s,\"start_time\":\"%s\",\"continuous\":%s,\"path\":\"%s\","
             "\"filename\":\"%s\",\"segment_duration\":%d,\"segment_size\":%d,"
             "\"source\":\"%s\",\"max_bytes\":%llu,\"min_free_mb\":%d,"
-            "\"sd\":%s}",
+            "\"sd\":%s,\"sd_health\":\"%s\"}",
                 record_active() ? "true" : "false", start_time, app_config.record_continuous ? "true" : "false",
                 app_config.record_path, app_config.record_filename,
                 app_config.record_segment_duration, app_config.record_segment_size,
                 app_config.record_sub ? "sub" : "main", app_config.record_max_bytes,
                 app_config.record_min_free_mb,
-                gating_sd_mounted() ? "true" : "false");
+                gating_sd_mounted() ? "true" : "false",
+                sd_health_name(storage_health_now(false, NULL, NULL, NULL)));
         send_and_close(req->clntFd, response, respLen);
         return;
     }
@@ -3206,13 +3388,14 @@ void respond_request(http_request_t *req) {
                 "\r\n"
                 "{\"enable\":%s,\"stream\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
                 "\"applied\":%s,\"rc\":\"0x%x\",\"chn\":%d,"
-                "\"crop\":[%d,%d,%d,%d]%s}",
+                "\"crop\":[%d,%d,%d,%d],\"restart_required\":%s%s}",
                 app_config.eptz_enable ? "true" : "false",
                 app_config.eptz_stream ? "sub" : "main",
                 app_config.eptz_x, app_config.eptz_y,
                 app_config.eptz_w, app_config.eptz_h,
                 (eptzRc == MEDIA_APPLY_OK && echn >= 0) ? "true" : "false",
-                (unsigned)erc, echn, ex, ey, ew, eh, enote);
+                (unsigned)erc, echn, ex, ey, ew, eh,
+                eptzRc == MEDIA_APPLY_NEEDS_RESTART ? "true" : "false", enote);
         }
         send_and_close(req->clntFd, response, respLen);
         if (eptzRc == MEDIA_APPLY_NEEDS_RESTART) {
@@ -3279,11 +3462,13 @@ void respond_request(http_request_t *req) {
             "Content-Type: application/json;charset=UTF-8\r\n"
             "Connection: close\r\n"
             "\r\n"
-            "{\"enable\":%s,\"stream\":\"%s\",\"angle\":%d,\"applied\":%s%s}",
+            "{\"enable\":%s,\"stream\":\"%s\",\"angle\":%d,\"applied\":%s,"
+            "\"restart_required\":%s%s}",
             app_config.rotate_enable ? "true" : "false",
             app_config.rotate_stream ? "sub" : "main",
             app_config.rotate_angle,
-            rotRc == MEDIA_APPLY_OK ? "true" : "false", rnote);
+            rotRc == MEDIA_APPLY_OK ? "true" : "false",
+            rotRc == MEDIA_APPLY_NEEDS_RESTART ? "true" : "false", rnote);
         send_and_close(req->clntFd, response, respLen);
         if (rotRc == MEDIA_APPLY_NEEDS_RESTART) {
             app_config_save();
@@ -3293,6 +3478,8 @@ void respond_request(http_request_t *req) {
     }
 
     if (EQUALS(req->uri, "/api/venc")) {
+        bool smartpBefore = app_config.venc_smartp;
+        bool restartRequired = false;
         if (req->query) {
             int wantsExtra = 0;
             while (req->query) {
@@ -3334,6 +3521,7 @@ void respond_request(http_request_t *req) {
             if (media_apply_venc_extras())
                 HAL_WARNING("server", "Some encoder extensions were rejected\n");
             request_idr(channel_by_role(HAL_CHNROLE_MAIN));
+            restartRequired = app_config.venc_smartp != smartpBefore;
         }
 
         respLen = sprintf(response,
@@ -3343,13 +3531,14 @@ void respond_request(http_request_t *req) {
             "\r\n"
             "{\"smartp\":%s,\"vir_idr_len\":%d,\"svc\":%s,"
             "\"motion_deblur\":%s,\"min_qp\":%d,\"max_qp\":%d,"
-            "\"min_iqp\":%d,\"max_iqp\":%d,"
+            "\"min_iqp\":%d,\"max_iqp\":%d,\"restart_required\":%s,"
             "\"note\":\"SVC/deblur/QP applied live; SmartP is applied after restart\"}",
             app_config.venc_smartp ? "true" : "false", app_config.venc_vir_idr,
             app_config.venc_svc ? "true" : "false",
             app_config.venc_motion_deblur ? "true" : "false",
             app_config.venc_min_qp, app_config.venc_max_qp,
-            app_config.venc_min_iqp, app_config.venc_max_iqp);
+            app_config.venc_min_iqp, app_config.venc_max_iqp,
+            restartRequired ? "true" : "false");
         send_and_close(req->clntFd, response, respLen);
         return;
     }
@@ -3542,7 +3731,8 @@ void respond_request(http_request_t *req) {
                 "\r\n"
                 "{\"enable\":%s,\"path\":\"%s\",\"codec\":\"%s\",\"mode\":%d,"
                 "\"width\":%d,\"height\":%d,\"fps\":%d,\"gop\":%d,\"bitrate\":%d,"
-                "\"profile\":%d,\"applied\":\"%s\",\"note\":\"%s\"}",
+                "\"profile\":%d,\"applied\":\"%s\",\"restart_required\":%s,"
+                "\"note\":\"%s\"}",
                 app_config.substream_enable ? "true" : "false",
                 app_config.substream_path,
                 app_config.substream_codecH265 ? "H.265" : "H.264",
@@ -3551,7 +3741,8 @@ void respond_request(http_request_t *req) {
                 app_config.substream_gop, app_config.substream_bitrate,
                 app_config.substream_profile,
                 liveResize ? "live-resize" : live ? "live" :
-                (restart ? "restart" : "false"), note);
+                (restart ? "restart" : "false"),
+                restart ? "true" : "false", note);
         }
         send_and_close(req->clntFd, response, respLen);
         if (restart) {
@@ -4673,7 +4864,7 @@ void respond_request(http_request_t *req) {
             "\"input_width\":%d,\"input_height\":%d,\"fps\":%d,"
             "\"conf_threshold\":%.2f,\"nms_threshold\":%.2f,"
             "\"classes\":%d,\"pre_seconds\":%d,\"post_seconds\":%d,"
-            "\"max_frames\":%d,\"running\":%s%s}",
+            "\"max_frames\":%d,\"running\":%s,\"restart_required\":%s%s}",
             app_config.yolo_enable ? "true" : "false",
             app_config.yolo_source == 2 ? "vi0" :
                 (app_config.yolo_source == 1 ? "vpss3" : "vi1"),
@@ -4688,6 +4879,7 @@ void respond_request(http_request_t *req) {
             app_config.yolo_nms_threshold, app_config.yolo_classes,
             app_config.yolo_pre_seconds, app_config.yolo_post_seconds,
             app_config.yolo_max_frames, yolo_running() ? "true" : "false",
+            restartNeeded ? "true" : "false",
             restartNeeded ? ",\"note\":\"restart required for the new settings\""
                 : "");
         send_and_close(req->clntFd, response, respLen);
@@ -5639,7 +5831,8 @@ void respond_request(http_request_t *req) {
             "\"sensitivity\":%d,\"md_interval\":%d,\"od_interval\":%d,"
             "\"od_percent\":%d,\"min_area\":%d,\"act_http_post\":%s,\"act_record\":%s,"
             "\"act_osd\":%s,\"record_seconds\":%d,\"record_source\":\"%s\","
-            "\"boxes\":%s,\"boxes_mode\":\"%s\",\"applied\":%s,\"note\":\"%s\","
+            "\"boxes\":%s,\"boxes_mode\":\"%s\",\"applied\":%s,"
+            "\"restart_required\":%s,\"note\":\"%s\","
             "\"events\":%s}",
             app_config.ivs_enable ? "true" : "false",
             app_config.ivs_mode == HAL_IVS_OD ? "od" :
@@ -5655,7 +5848,8 @@ void respond_request(http_request_t *req) {
             app_config.ivs_record_sub ? "sub" : "main",
             app_config.ivs_boxes ? "true" : "false",
             app_config.ivs_boxes_live ? "live" : "restart",
-            boxesRestart || !boxesSaved ? "false" : "true", boxesNote, events);
+            boxesRestart || !boxesSaved ? "false" : "true",
+            boxesRestart ? "true" : "false", boxesNote, events);
         send_and_close(req->clntFd, response, respLen);
         if (boxesRestart)
             kill(getpid(), SIGHUP);
@@ -5770,10 +5964,12 @@ void respond_request(http_request_t *req) {
             "Content-Type: application/json;charset=UTF-8\r\n"
             "Connection: close\r\n"
             "\r\n"
-            "{\"mode\":\"%s\",\"apply\":\"%s\",\"note\":\"HDR is applied by restarting the application\"}",
+            "{\"mode\":\"%s\",\"apply\":\"%s\",\"restart_required\":%s,"
+            "\"note\":\"HDR is applied by restarting the application\"}",
             app_config.hdr_mode == 1 ? "hdr2" : (app_config.hdr_mode == 2 ? "hdr3" : "normal"),
             app_config.hdr_apply == 2 ? "restart" :
-                (app_config.hdr_apply == 1 ? "dyn" : "auto"));
+                (app_config.hdr_apply == 1 ? "dyn" : "auto"),
+            restart ? "true" : "false");
         send_and_close(req->clntFd, response, respLen);
         if (restart) {
             /* The mode is part of the AIQ prepare call, so persist it before
@@ -6498,13 +6694,16 @@ if (EQUALS(req->uri, "/api/storage")) {
         char formatFs[16] = "fat32";
         char confirm[16] = "";
         char requestToken[64] = "";
-        char device[64] = "";
-        char stateFs[16] = "";
         const char *error = NULL, *reason = NULL, *hint = NULL;
         bool formatted = false;
         bool supported = storage_format_supported();
-        bool mounted;
-        bool space;
+        bool mounted = false, readonly = false, space;
+        bool probeRequested = false;
+        int probeErrno = -1;
+        storage_state_t state;
+        sd_health_t health;
+        const char *probeText;
+        char fsErrors[3072];
 
         if (req->query) {
             while (req->query) {
@@ -6521,6 +6720,8 @@ if (EQUALS(req->uri, "/api/storage")) {
                     snprintf(confirm, sizeof(confirm), "%s", value);
                 else if (EQUALS(key, "token"))
                     snprintf(requestToken, sizeof(requestToken), "%s", value);
+                else if (EQUALS(key, "probe"))
+                    probeRequested = query_bool(value);
             }
         }
 
@@ -6558,9 +6759,15 @@ if (EQUALS(req->uri, "/api/storage")) {
                         rc = system("/usr/bin/oko-sdcard format fat32");
                         storageBusy = 0;
                         if (rc != 0) {
+                            state = storage_read_state();
                             error = "failed";
-                            reason = "microSD format failed";
-                            hint = "check /tmp/oko-sdcard.log";
+                            if (!strcmp(state.error, "verify-failed")) {
+                                reason = "the microSD card failed the write check";
+                                hint = "the card did not store the test label; replace it";
+                            } else {
+                                reason = "microSD format failed";
+                                hint = "check /tmp/oko-sdcard.log";
+                            }
                         } else {
                             formatted = true;
                             storage_token_generate();
@@ -6622,9 +6829,16 @@ if (EQUALS(req->uri, "/api/storage")) {
             return;
         }
 
-        storage_read_state(device, sizeof(device), stateFs, sizeof(stateFs));
-        mounted = gating_sd_mounted();
-        space = gating_sd_space(&total, &freeBytes);
+        state = storage_read_state();
+        health = storage_health_now(probeRequested, &probeErrno,
+            &mounted, &readonly);
+        probeText = probeErrno == 0 ? "ok" :
+            (probeErrno > 0 ? "failed" : "skipped");
+        space = health == SD_HEALTH_OK && gating_sd_space(&total, &freeBytes);
+        if (health == SD_HEALTH_OK)
+            snprintf(fsErrors, sizeof(fsErrors), "[]");
+        else
+            storage_fs_errors_json(fsErrors, sizeof(fsErrors));
 
         respLen = sprintf(response,
             "HTTP/1.1 200 OK\r\n"
@@ -6633,6 +6847,7 @@ if (EQUALS(req->uri, "/api/storage")) {
             "\r\n"
             "{\"formatted\":%s,\"action\":\"%s\","
             "\"sd_mounted\":%s,\"total_mb\":%llu,\"free_mb\":%llu,"
+            "\"health\":\"%s\",\"probe\":\"%s\",\"fs_errors\":%s,"
             "\"path\":\"%s\",\"max_bytes\":%llu,\"min_free_mb\":%d,"
             "\"recording\":%s,\"blocked\":%s,\"reason\":\"%s\","
             "\"device\":\"%s\",\"fs\":\"%s\","
@@ -6642,12 +6857,13 @@ if (EQUALS(req->uri, "/api/storage")) {
             mounted ? "true" : "false",
             space ? total / (1024 * 1024) : 0,
             space ? freeBytes / (1024 * 1024) : 0,
+            sd_health_name(health), probeText, fsErrors,
             app_config.record_path, app_config.record_max_bytes,
             app_config.record_min_free_mb,
             record_active() ? "true" : "false",
-            mounted ? "false" : "true",
-            mounted ? "" : "recording requires a mounted microSD card",
-            device, stateFs,
+            health == SD_HEALTH_OK ? "false" : "true",
+            storage_health_reason(health),
+            state.device, state.fs,
             supported ? "true" : "false",
             (record_active() || storageBusy) ? "true" : "false",
             storage_token_get());
@@ -6785,11 +7001,18 @@ if (EQUALS(req->uri, "/api/storage")) {
                 esc_path, count, total);
             for (int i = 0; i < count && used < cap; i++) {
                 char esc_name[sizeof(items[i].name) * 6 + 1];
+                char cameraTime[32] = "";
+                struct tm tm_buf, *tm_info;
                 escape_json(esc_name, items[i].name, sizeof(esc_name));
+                tm_info = localtime_r(&items[i].mtime, &tm_buf);
+                if (tm_info)
+                    strftime(cameraTime, sizeof(cameraTime),
+                        "%Y-%m-%d %H:%M:%S", tm_info);
                 used += (size_t)snprintf(body + used, cap - used,
-                    "%s{\"name\":\"%s\",\"size\":%llu,\"mtime\":%ld}",
+                    "%s{\"name\":\"%s\",\"size\":%llu,\"mtime\":%ld,"
+                    "\"camera_time\":\"%s\"}",
                     i ? "," : "", esc_name, items[i].size,
-                    (long)items[i].mtime);
+                    (long)items[i].mtime, cameraTime);
             }
             if (used < cap)
                 used += (size_t)snprintf(body + used, cap - used, "]}");
@@ -7095,7 +7318,9 @@ if (EQUALS(req->uri, "/api/storage")) {
                         "heartbeat needs http_post.enable with a receiver host; "
                         "it will stay idle (reason no_receiver)");
                 len = snprintf(body, sizeof(body),
-                    "{\"applied\":%s,\"note\":\"%s\",\"warning\":\"%s\"}",
+                    "{\"applied\":%s,\"restart_required\":%s,"
+                    "\"note\":\"%s\",\"warning\":\"%s\"}",
+                    changed ? "true" : "false",
                     changed ? "true" : "false",
                     changed ? "restart the streamer to apply the sleep settings" : "",
                     warning);
@@ -7116,12 +7341,29 @@ if (EQUALS(req->uri, "/api/storage")) {
         sysinfo(&si);
         char memory[16], uptime[48], ipaddr[16];
         unsigned long long sdTotal = 0, sdFree = 0;
+        char tempJson[32], sdFreeJson[32], sdTotalJson[32];
+        float tempC = hal_temperature_read();
+        sd_health_t sdHealth = storage_health_now(false, NULL, NULL, NULL);
         bool sdSpace;
         short free = (si.freeram + si.bufferram) / 1024 / 1024;
         short total = si.totalram / 1024 / 1024;
         sprintf(memory, "%d/%dMB", total - free, total);
         local_ipv4(ipaddr, sizeof(ipaddr));
-        sdSpace = gating_sd_space(&sdTotal, &sdFree);
+        sdSpace = sdHealth == SD_HEALTH_OK &&
+            gating_sd_space(&sdTotal, &sdFree);
+        if (isnan(tempC))
+            strcpy(tempJson, "null");
+        else
+            snprintf(tempJson, sizeof(tempJson), "\"%.1f\u00B0C\"", tempC);
+        if (sdSpace) {
+            snprintf(sdFreeJson, sizeof(sdFreeJson), "%llu",
+                sdFree / (1024 * 1024));
+            snprintf(sdTotalJson, sizeof(sdTotalJson), "%llu",
+                sdTotal / (1024 * 1024));
+        } else {
+            strcpy(sdFreeJson, "null");
+            strcpy(sdTotalJson, "null");
+        }
         unsigned long long startTicks = process_start_ticks();
         if (si.uptime > 86400)
             sprintf(uptime, "%ld days, %ld:%02ld:%02ld", si.uptime / 86400, (si.uptime % 86400) / 3600, (si.uptime % 3600) / 60, si.uptime % 60);
@@ -7138,17 +7380,16 @@ if (EQUALS(req->uri, "/api/storage")) {
             "\r\n"
             "{\"chip\":\"%s\",\"pid\":%d,\"start_ticks\":%llu,"
             "\"app_start_ms\":%llu,\"loadavg\":[%.2f,%.2f,%.2f],\"memory\":\"%s\","
-            "\"sensor\":\"%s\",\"temp\":\"%.1f\u00B0C\",\"uptime\":\"%s\","
-            "\"ip\":\"%s\",\"sd_free_mb\":%llu,\"sd_total_mb\":%llu,"
+            "\"sensor\":\"%s\",\"temp\":%s,\"uptime\":\"%s\","
+            "\"ip\":\"%s\",\"sd_free_mb\":%s,\"sd_total_mb\":%s,"
+            "\"sd_health\":\"%s\","
             "\"features\":{\"eptz\":%s,\"rotate\":%s,\"substream\":%s,"
             "\"aiisp\":%s,\"ivs\":%s,\"hdr\":%s,\"sd\":%s,"
             "\"yolo\":%s,\"clip\":%s,\"vpn\":%s},%s}",
             chip, (int)getpid(), startTicks, app_start_ms,
             si.loads[0] / 65536.0, si.loads[1] / 65536.0, si.loads[2] / 65536.0,
-            memory, sensor, hal_temperature_read(), uptime,
-            ipaddr,
-            sdSpace ? sdFree / (1024 * 1024) : 0,
-            sdSpace ? sdTotal / (1024 * 1024) : 0,
+            memory, sensor, tempJson, uptime,
+            ipaddr, sdFreeJson, sdTotalJson, sd_health_name(sdHealth),
             (halCapabilities & HAL_CAP_EPTZ) ? "true" : "false",
             (halCapabilities & HAL_CAP_ROTATE) ? "true" : "false",
             app_config.substream_enable ? "true" : "false",
@@ -7283,11 +7524,13 @@ if (EQUALS(req->uri, "/api/storage")) {
                 "\r\n"
                 "{\"fmt\":\"%s\",\"ts\":%ld,\"ntp_enabled\":%s,"
                 "\"ntp_server\":\"%s\",\"ntp_running\":%s,"
-                "\"tz\":\"%s\",\"tz_current\":\"%s\",\"note\":\"%s\"}",
+                "\"tz\":\"%s\",\"tz_current\":\"%s\",\"restart_required\":%s,"
+                "\"note\":\"%s\"}",
                 timefmt, (long)t.tv_sec,
                 app_config.ntp_enable ? "true" : "false",
                 esc_server, ntp_running() ? "true" : "false",
                 esc_tz, esc_cur_tz,
+                tzChanged ? "true" : "false",
                 tzChanged ?
                     "time zone applied; configuration saved, restarting the application" : "");
             send_and_close(req->clntFd, response, respLen);

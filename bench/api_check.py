@@ -922,6 +922,107 @@ def main():
     print("GET  %-18s %s usb_wait=%s sd_state=%s" %
           ("/api/sleep", status, dec.get("usb_wait"), dec.get("sd_state")))
 
+    # Tri-state status: missing thermal/SD values must be null, never 0 or
+    # "nan°C"; the SD verdict is one of the documented health values.
+    checks += 1
+    status, _headers, body = request("/api/status")
+    try:
+        st = json.loads(body.decode())
+    except Exception:                              # noqa: BLE001
+        st = {}
+    health_values = ("ok", "readonly", "unmounted", "unreadable",
+                     "unformatted", "absent")
+    if status != 200 or "temp" not in st or "sd_health" not in st:
+        failures.append("GET /api/status new fields: HTTP %s %r" %
+                        (status, st))
+    else:
+        if st.get("temp") is not None and \
+                (not isinstance(st["temp"], str) or "nan" in st["temp"].lower()):
+            failures.append("GET /api/status temp: %r" % st.get("temp"))
+        for key in ("sd_free_mb", "sd_total_mb"):
+            if key not in st or (st[key] is not None and
+                                 not isinstance(st[key], int)):
+                failures.append("GET /api/status %s: %r" %
+                                (key, st.get(key)))
+        if st.get("sd_health") not in health_values:
+            failures.append("GET /api/status sd_health: %r" %
+                            st.get("sd_health"))
+    print("GET  %-18s %s temp=%r sd_health=%s free=%r" %
+          ("/api/status", status, st.get("temp"), st.get("sd_health"),
+           st.get("sd_free_mb")))
+
+    checks += 1
+    status, _headers, body = request("/api/storage")
+    try:
+        storage = json.loads(body.decode())
+    except Exception:                              # noqa: BLE001
+        storage = {}
+    if status != 200 or storage.get("health") not in health_values or \
+            not isinstance(storage.get("fs_errors"), list) or \
+            storage.get("probe") not in ("ok", "failed", "skipped"):
+        failures.append("GET /api/storage health fields: HTTP %s %r" %
+                        (status, storage))
+    print("GET  %-18s %s health=%s probe=%s fs_errors=%s" %
+          ("/api/storage", status, storage.get("health"),
+           storage.get("probe"), storage.get("fs_errors")))
+
+    checks += 1
+    status, _headers, body = request("/api/storage?probe=1")
+    try:
+        probed = json.loads(body.decode())
+    except Exception:                              # noqa: BLE001
+        probed = {}
+    if status != 200 or probed.get("health") not in health_values or \
+            probed.get("probe") not in ("ok", "failed", "skipped"):
+        failures.append("GET /api/storage?probe=1: HTTP %s %r" %
+                        (status, probed))
+    elif probed.get("health") == "ok" and probed.get("probe") != "ok":
+        failures.append("storage probe did not run on a healthy card: %r" %
+                        probed)
+    print("GET  %-18s %s (probe) health=%s probe=%s" %
+          ("/api/storage?probe=1", status, probed.get("health"),
+           probed.get("probe")))
+
+    checks += 1
+    status, _headers, body = request("/api/record")
+    try:
+        rec = json.loads(body.decode())
+    except Exception:                              # noqa: BLE001
+        rec = {}
+    if status != 200 or rec.get("sd_health") not in health_values:
+        failures.append("GET /api/record sd_health: HTTP %s %r" %
+                        (status, rec))
+    print("GET  %-18s %s sd_health=%s" %
+          ("/api/record", status, rec.get("sd_health")))
+
+    checks += 1
+    status, _headers, body = request("/api/recordings")
+    try:
+        recs = json.loads(body.decode())
+    except Exception:                              # noqa: BLE001
+        recs = {}
+    files = recs.get("files") or []
+    if status != 200 or any(not isinstance(f.get("camera_time"), str)
+                            for f in files):
+        failures.append("GET /api/recordings camera_time: HTTP %s %r" %
+                        (status, files[:1]))
+    print("GET  %-18s %s %d files" % ("/api/recordings", status, len(files)))
+
+    # Structured restart flag on the apply endpoints that can restart the app.
+    for path in ("/api/mp4", "/api/substream", "/api/venc", "/api/rtsp",
+                 "/api/onvif", "/api/hdr", "/api/yolo", "/api/eptz",
+                 "/api/rotate", "/api/time", "/api/ivs", "/api/sleep"):
+        checks += 1
+        status, _headers, body = request(path)
+        try:
+            dec = json.loads(body.decode())
+        except Exception:                          # noqa: BLE001
+            dec = {}
+        if status != 200 or not isinstance(dec.get("restart_required"), bool):
+            failures.append("GET %s restart_required: HTTP %s %r" %
+                            (path, status, dec.get("restart_required")))
+    print("GET  restart_required flags: checked")
+
     # Attachments: the export must look like YAML, the log like text.
     checks += 1
     status, headers, body = request("/api/cmd?export")
@@ -934,6 +1035,13 @@ def main():
     if status != 200 or not body:
         failures.append("log: HTTP %s, %d bytes" % (status, len(body)))
     print("GET  %-18s %s (%d bytes)" % ("/api/cmd?log", status, len(body)))
+
+    checks += 1
+    status, headers, body = request("/api/log")
+    if status != 200 or "text/plain" not in (headers.get("Content-Type") or ""):
+        failures.append("GET /api/log: HTTP %s, %r" %
+                        (status, headers.get("Content-Type")))
+    print("GET  %-18s %s (%d bytes)" % ("/api/log", status, len(body)))
 
     # Negative cases: static files outside the card and invalid names.
     negative = [

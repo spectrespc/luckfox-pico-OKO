@@ -9,6 +9,7 @@
 #include "hal/globals.h"
 #include "hal/plus/rk_hal.h"
 #include "media.h"
+#include "sd_health.h"
 #include "analytics/yolo.h"
 
 static const gating_result allowed = { true, NULL, NULL };
@@ -21,20 +22,18 @@ static gating_result blocked(const char *reason, const char *hint)
 
 bool gating_sd_mounted(void)
 {
-    FILE *file = fopen("/proc/mounts", "r");
-    char line[512];
+    bool mounted = false;
 
-    if (!file) return false;
-    while (fgets(line, sizeof(line), file)) {
-        char device[256], mount[256], type[64];
-        if (sscanf(line, "%255s %255s %63s", device, mount, type) != 3) continue;
-        if (!strcmp(mount, "/mnt/sdcard")) {
-            fclose(file);
-            return true;
-        }
-    }
-    fclose(file);
-    return false;
+    sd_health_mount_status("/proc/mounts", &mounted, NULL);
+    return mounted;
+}
+
+bool gating_sd_readonly(void)
+{
+    bool mounted = false, readonly = false;
+
+    sd_health_mount_status("/proc/mounts", &mounted, &readonly);
+    return mounted && readonly;
 }
 
 bool gating_sd_space(unsigned long long *total, unsigned long long *freeBytes)
@@ -207,6 +206,9 @@ gating_result gating_check(const char *feature)
         if (!gating_sd_mounted())
             return blocked("software update requires a mounted microSD card",
                 "insert a FAT32 card and mount it in Storage");
+        if (gating_sd_readonly())
+            return blocked("the microSD card is mounted read-only",
+                "back up the card and format it in Storage");
         if (access("/usr/bin/oko-update", X_OK) &&
             access("/oem/usr/bin/oko-update", X_OK))
             return blocked("the oko-update helper is missing from the image",
@@ -229,6 +231,9 @@ gating_result gating_check(const char *feature)
         if (!gating_sd_mounted())
             return blocked("recording requires a mounted microSD card",
                 "insert a card formatted as vfat; local storage is not used");
+        if (gating_sd_readonly())
+            return blocked("the microSD card is mounted read-only",
+                "back up the card and format it in Storage");
         return allowed;
     }
 
