@@ -26,6 +26,33 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Безопасность
 
+- **divinus/WebUI: cookie-сессии `/login` и `/logout`.** `source/src/web_session.c/.h`
+  держит в RAM до 8 сессий (токен 32 hex из `/dev/urandom`, idle 12 ч,
+  absolute 24 ч, вытеснение самой старой); `GET /login` отдаёт встроенную
+  EN/RU-форму, `POST /login` сравнивает учётные данные constant-time,
+  отклоняет cross-site (`403`), ограничивает 5 неудач/60 с на IP (`429`),
+  выдаёт `Set-Cookie: oko_session=…; Path=/; HttpOnly; SameSite=Strict;
+  Max-Age=86400` и `303 /`; `POST /logout` удаляет сессию (`303 /login`,
+  `Max-Age=0`), `GET /logout` → `405`. Без входа `GET /` и `/index.html`
+  отвечают `302 /login` вместо Basic-челленджа, остальные API/RTSP/ONVIF
+  по-прежнему принимают HTTP Basic, cookie-сессия принимается медиа/static и
+  `/api/update/upload`; `/api/web-auth` и рестарт приложения инвалидируют все
+  сессии. WebUI получил POST-форму «Выйти» и переход на `/login` при `401`;
+  заголовок `Set-Cookie` в редиректах формируется с корректным CRLF.
+- **divinus/WebUI: `/login` and `/logout` cookie sessions.** `source/src/web_session.c/.h`
+  keeps up to 8 in-memory sessions (32-hex token from `/dev/urandom`, 12 h idle,
+  24 h absolute, oldest evicted); `GET /login` serves a built-in EN/RU form,
+  `POST /login` compares credentials in constant time, rejects cross-site
+  requests (`403`), throttles 5 failures/60 s per IP (`429`), sets
+  `Set-Cookie: oko_session=…; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`
+  and answers `303 /`; `POST /logout` drops the session (`303 /login`,
+  `Max-Age=0`), `GET /logout` → `405`. Unauthenticated `GET /` and
+  `/index.html` answer `302 /login` instead of a Basic challenge, the other
+  API/RTSP/ONVIF paths still accept HTTP Basic, and the cookie session is
+  accepted by media/static paths and `/api/update/upload`; `/api/web-auth` and
+  an application restart invalidate every session. The WebUI has a POST
+  "Sign out" form and redirects to `/login` on `401`; redirect responses emit a
+  correctly CRLF-terminated `Set-Cookie` header.
 - **divinus: портированы P0-исправления `OpenIPC/divinus`.** ONVIF
   `GetSnapshotUri`/`GetStreamUri` больше не отдают `user:pass` в URL
   (`ca5f9917`); OSD-раскрытие ограничено 80 байтами, `unescape_uri`
@@ -56,6 +83,35 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Исправлено
 
+- **Хвосты итерации WebUI/API.** `/api/storage` отдаёт `total_mb`/`free_mb`
+  как `null` при нездоровой карте или недоступном объёме (как `/api/status`);
+  кнопка «Скачать» в «Системном журнале» переведена на attachment
+  `/api/cmd?log`; карточка «Питание и сон» больше не становится dirty от
+  опроса статуса на профиле без AOV (`aov_available:false`); проверка DNS в
+  `ui_check.py` больше не дублирует условие.
+- **WebUI/API follow-ups.** `/api/storage` returns `total_mb`/`free_mb` as
+  `null` for an unhealthy card or unreadable capacity (matching `/api/status`);
+  the System log Download button now uses the `/api/cmd?log` attachment; the
+  Power and sleep card no longer becomes dirty from a status poll on a
+  non-AOV profile (`aov_available:false`); the DNS-warning check in
+  `ui_check.py` no longer duplicates its condition.
+- **Сборка rootfs: исправлена коллизия `libblkid` (format microSD).**
+  `eudev`-пакет (util-linux 2.37.2) перезаписывал в rootfs `libblkid.so.1.1.0`
+  из buildroot 2.41.5 версией без `blkid_wipe_all@BLKID_2_40`, нужного
+  `libfdisk`/`sfdisk`; `project/build.sh` получил `__FIX_OKO_LIBBLKID`, который
+  возвращает buildroot-овский `libblkid` после eudev. На стенде 2027-01-01
+  проверены `format` FAT32 через API (метка `OKO`, один раздел), лестница
+  `OKO_SD_VERIFY_LADDER=1` (4/8/16/32/64 МиБ), unmount/mount и запись с
+  архивом после формата.
+- **Rootfs build: fixed the `libblkid` collision (microSD format).** The
+  `eudev` package (util-linux 2.37.2) overwrote the buildroot 2.41.5
+  `libblkid.so.1.1.0` in the rootfs with a version missing
+  `blkid_wipe_all@BLKID_2_40`, required by `libfdisk`/`sfdisk`;
+  `project/build.sh` now has `__FIX_OKO_LIBBLKID` restoring the buildroot
+  `libblkid` after eudev. Verified on the bench on 2027-01-01: API FAT32
+  `format` (label `OKO`, one partition), the `OKO_SD_VERIFY_LADDER=1` ladder
+  (4/8/16/32/64 MiB), unmount/mount and recording with the archive after the
+  format.
 - **divinus/WebUI: health-SD, tri-state и ошибки опроса не выглядят фактом
   (идеи `OpenIPC/majestic-webui`).** `/api/storage` считает `health`
   (`ok/readonly/unmounted/unreadable/unformatted/absent`) по `/proc/mounts` и
@@ -143,6 +199,21 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Добавлено
 
+- **Тесты cookie-сессий.** Хостовый `project/app/divinus/tests/web_session_test.c`
+  (создание/поиск, idle/absolute, вытеснение, logout, `invalidate_all`,
+  ошибка `/dev/urandom`); `bench/api_check.py` проверяет `/login`/`/logout`,
+  `401/403/429/303`, `HttpOnly`/`SameSite=Strict`, cookie-only API и Basic
+  после выхода; `bench/ui_check.py` входит через форму, проверяет пустой
+  `document.cookie` и кнопку «Выйти»; документация обновлена
+  (`endpoints.md`, `README.md`, `TESTBENCH.md`, `bench/README.md`).
+- **Cookie-session tests.** Host test
+  `project/app/divinus/tests/web_session_test.c` (create/lookup, idle/absolute
+  expiry, eviction, logout, `invalidate_all`, `/dev/urandom` failure);
+  `bench/api_check.py` checks `/login`/`/logout`, `401/403/429/303`,
+  `HttpOnly`/`SameSite=Strict`, cookie-only API and Basic after logout;
+  `bench/ui_check.py` signs in via the form, checks the empty
+  `document.cookie` and the Sign out button; documentation updated
+  (`endpoints.md`, `README.md`, `TESTBENCH.md`, `bench/README.md`).
 - **divinus/WebUI: structured `restart_required`, память транспорта превью,
   журнал и баннер OTA (идеи `OpenIPC/majestic-webui`).** Ответы
   `/api/mp4`, `/api/substream`, `/api/venc`, `/api/rtsp`, `/api/onvif`,

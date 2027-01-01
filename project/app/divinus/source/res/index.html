@@ -1349,8 +1349,9 @@ Recorder (services/mqtt, port 8092):
 					<div class="ctl"><input type="password" id="auth_pass_confirm" autocomplete="new-password"></div></div>
 				<div class="actions">
 					<button type="button" class="btn primary" onclick="changePassword()" data-i18n="change_password">Change password</button>
+					<form method="post" action="/logout"><button type="submit" class="btn" data-i18n="logout">Sign out</button></form>
 				</div>
-				<p class="note" data-i18n="web_note">HTTP Basic authentication: there is no log-out and no HTTPS. The password is sent with every request and stored in divinus.yaml in plain text.</p>
+				<p class="note" data-i18n="web_note">Sign-in sessions use an HttpOnly cookie (12 h idle, 24 h maximum). There is no HTTPS on this image; the password is stored in divinus.yaml in plain text.</p>
 			</div>
 
 			<div class="card">
@@ -1371,7 +1372,7 @@ Recorder (services/mqtt, port 8092):
 					<button type="button" class="btn" onclick="loadLog(true)" data-i18n="refresh">Refresh</button>
 					<button type="button" class="btn" id="log-pause-btn" onclick="toggleLogPause()" data-i18n="log_pause">Pause</button>
 					<input type="text" id="log_filter" oninput="renderLog()" placeholder="filter" style="max-width:16em">
-					<a class="btn" href="/api/log" data-i18n="download">Download</a>
+					<a class="btn" href="/api/cmd?log" id="log-download-btn" data-i18n="download">Download</a>
 				</div>
 				<div class="log" id="log_view"><div class="hint">–</div></div>
 				<p class="note" id="log_note" data-i18n="log_note">The tail of /var/log/messages (up to 256 KiB), refreshed every 5 seconds while System is open.</p>
@@ -1657,7 +1658,8 @@ var I18N = {
 		web_access: "Web access", current_password: "Current password",
 		new_password: "New password", confirm_password: "Confirm password",
 		change_password: "Change password",
-		web_note: "HTTP Basic authentication: there is no log-out and no HTTPS. The password is sent with every request and stored in divinus.yaml in plain text.",
+		logout: "Sign out",
+		web_note: "Sign-in sessions use an HttpOnly cookie (12 h idle, 24 h maximum). There is no HTTPS on this image; the password is stored in divinus.yaml in plain text.",
 		configuration: "Configuration", export_config: "Export", import_config: "Import",
 		export_log: "Export log",
 		config_note: "Import replaces divinus.yaml (the current file is kept as .bak) and applies after a restart.",
@@ -1676,8 +1678,8 @@ var I18N = {
 		network_confirm: "Changing the Ethernet settings can disconnect this page. Continue?",
 		auth_required: "Fill in the user name, the current and the new password.",
 		auth_mismatch: "The new password and its confirmation differ.",
-		auth_ok: "Password changed. Reload the page and sign in again.",
-		auth_reload: "The page reloads now; sign in with the new credentials.",
+		auth_ok: "Password changed. Sign in again.",
+		auth_reload: "Opening the sign-in page...",
 		import_too_big: "The file is larger than 128 KiB.",
 		import_ok: "Configuration imported; restart the streamer to apply it.",
 		storage_mount: "Card mounted", storage_unmount: "Card unmounted",
@@ -1926,7 +1928,8 @@ var I18N = {
 		web_access: "Доступ к WebUI", current_password: "Текущий пароль",
 		new_password: "Новый пароль", confirm_password: "Повтор пароля",
 		change_password: "Сменить пароль",
-		web_note: "HTTP Basic: выхода из сессии и HTTPS нет. Пароль передаётся с каждым запросом и хранится в divinus.yaml открытым текстом.",
+		logout: "Выйти",
+		web_note: "Вход выполняется по сессии с HttpOnly-cookie (12 ч простоя, максимум 24 ч). HTTPS на этом образе нет; пароль хранится в divinus.yaml открытым текстом.",
 		configuration: "Конфигурация", export_config: "Экспорт", import_config: "Импорт",
 		export_log: "Экспорт журнала",
 		config_note: "Импорт заменяет divinus.yaml (текущий файл сохраняется как .bak) и применяется после перезапуска.",
@@ -1945,8 +1948,8 @@ var I18N = {
 		network_confirm: "Смена настроек Ethernet может разорвать эту страницу. Продолжить?",
 		auth_required: "Заполните пользователя, текущий и новый пароль.",
 		auth_mismatch: "Новый пароль и подтверждение не совпадают.",
-		auth_ok: "Пароль изменён. Перезагрузите страницу и войдите заново.",
-		auth_reload: "Страница сейчас перезагрузится; войдите с новыми данными.",
+		auth_ok: "Пароль изменён. Войдите заново.",
+		auth_reload: "Открывается страница входа...",
 		import_too_big: "Файл больше 128 КиБ.",
 		import_ok: "Конфигурация импортирована; перезапустите стример.",
 		storage_mount: "Карта подключена", storage_unmount: "Карта отключена",
@@ -2068,10 +2071,24 @@ function toastError(dec) {
 	toast('err', dec.reason || dec.error || t('apply_failed'), dec.hint || '');
 }
 
+var authRedirecting = false;
+function redirectToLogin() {
+	if (authRedirecting) return;
+	if (location.pathname === '/login') return;
+	authRedirecting = true;
+	try { location.replace('/login'); } catch (e) { location.href = '/login'; }
+}
+
 function request(method, url, body, ctype, cb) {
 	var req = new XMLHttpRequest();
 	req.onreadystatechange = function () {
 		if (req.readyState !== 4) return;
+		if (req.status === 401) {
+			/* The session expired or was invalidated: go to the login form
+			   once instead of reporting a network error. */
+			redirectToLogin();
+			return cb(null, 401);
+		}
 		var dec = null;
 		try { dec = JSON.parse(req.responseText); } catch (e) {}
 		if (req.status !== 200 && !dec) return cb(null, req.status);
@@ -2326,7 +2343,8 @@ function setStale(ep, on) {
 
 function apiRead(ep, cb, query) {
 	var url = '/api/' + ep + (query ? '?' + query : '');
-	getJson(url, function (dec) {
+	getJson(url, function (dec, status) {
+		if (status === 401) return;
 		if (!dec || dec.error) {
 			setStale(ep, true);
 			if (cb) cb(dec);
@@ -3941,7 +3959,9 @@ function updateSleepCard(s) {
 	if (row) row.style.display = avail ? '' : 'none';
 	if (note) note.style.display = avail ? 'none' : '';
 	if (sel) {
-		if (!avail) sel.value = 'false';
+		/* Keep the stored value in the field: mutating it from a status poll
+		   would mark the whole sleep card dirty without a user edit.  The
+		   hidden/disabled switch is not submitted by the Apply flow anyway. */
 		sel.disabled = !avail;
 	}
 }
@@ -4027,7 +4047,7 @@ function changePassword() {
 			$('auth_pass_new').value = '';
 			$('auth_pass_confirm').value = '';
 			toast('ok', t('auth_ok'), t('auth_reload'));
-			setTimeout(function () { location.reload(); }, 3000);
+			setTimeout(function () { location.href = '/login'; }, 800);
 		});
 }
 
@@ -4048,6 +4068,7 @@ function loadLog(force) {
 	req.onreadystatechange = function () {
 		if (req.readyState !== 4) return;
 		logLoaded = true;
+		if (req.status === 401) { redirectToLogin(); return; }
 		var ct = req.getResponseHeader('Content-Type') || '';
 		var text = req.responseText || '';
 		if (req.status === 200 && ct.indexOf('application/json') !== 0) {

@@ -86,10 +86,14 @@ bench/run.sh dut.py --host 192.168.99.188 'cat /proc/device-tree/usbdrd/usb@ffb0
   сообщают `restart_required`. WebUI помечает устаревшие чтения, различает
   ошибку/пусто/таймаут Wi-Fi scan, помнит выбор и авто-понижение транспорта
   превью (`localStorage`), показывает баннер прошивки и предупреждает о пустом
-  DNS. Проверено на стенде: `api_check.py` 170/0, `ui_check.py` зелёный,
+  DNS. Проверено на стенде: `api_check.py` 181/0, `ui_check.py` зелёный,
   remount `ro` даёт `health:readonly, blocked:true` и возврат в `ok` после
-  `rw`; полный `oko-sdcard format` на текущем rootfs стенда упирается в
-  существующую несовместимость `/sbin/sfdisk`/`libblkid` (`blkid_wipe_all`).
+  `rw`. Коллизия `libblkid` исправлена в `project/build.sh`
+  (`__FIX_OKO_LIBBLKID`: eudev-пакет util-linux 2.37.2 перезаписывал
+  buildroot-овский `libblkid` 2.41.5 без `blkid_wipe_all`, нужного
+  `libfdisk`/`sfdisk`); 2027-01-01 `format` FAT32, метка `OKO`, лестница
+  `OKO_SD_VERIFY_LADDER=1` (4/8/16/32/64 МиБ), unmount/mount, запись и архив
+  на отформатированной карте проверены end-to-end через API.
 - Ручная правка YAML санитизируется при старте: HDR откатывается,
   `osd.scope=all` приводится к `main`.
 - Шрифт OSD — ASCII без кириллицы; текст OSD пишется латиницей.
@@ -99,9 +103,12 @@ bench/run.sh dut.py --host 192.168.99.188 'cat /proc/device-tree/usbdrd/usb@ffb0
 - I2C3-M1 работает на 100 кГц — это требование SHT21/INA3221/STM32 EC.
 - Фабричные учётные данные — `admin` / `oko-change-me`; пароль нужно сменить до
   подключения камеры к недоверенной сети (см. `TESTBENCH.md` §6).
-- WebUI использует HTTP Basic: сессии и Logout нет (`/exit` останавливает
-  сервер), HTTPS не поддерживается, пароли хранятся в `divinus.yaml` открытым
-  текстом. Пароли RTSP/ONVIF/WebUI не читаются через API.
+- WebUI входит через `/login` (in-memory cookie-сессия `oko_session`, HttpOnly,
+  SameSite=Strict, idle 12 ч, absolute 24 ч, максимум 8; при рестарте приложения
+  и смене пароля сессии теряются), выход — `POST /logout`; HTTP Basic для
+  API/RTSP/ONVIF сохранён. HTTPS не поддерживается, пароли хранятся в
+  `divinus.yaml` открытым текстом (KI-029). Пароли RTSP/ONVIF/WebUI не читаются
+  через API.
 - Конфиг, который не разбирается при старте, откатывается из
   `divinus.yaml.bak` (один раз); импорт из WebUI сохраняет предыдущий файл как
   `.bak`.

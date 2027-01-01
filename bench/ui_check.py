@@ -48,18 +48,39 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         context = browser.new_context(
-            http_credentials={"username": USER, "password": PASSWORD},
             viewport={"width": 1440, "height": 900})
         page = context.new_page()
         page.on("console", lambda msg: console_errors.append(msg.text)
                 if msg.type == "error" else None)
         page.on("pageerror", lambda err: page_errors.append(str(err)))
 
+        # Without Basic credentials / redirects to the server-rendered login
+        # form; the WebUI itself then runs on the HttpOnly cookie session.
         page.goto("http://%s/" % HOST, wait_until="load")
-        page.wait_for_timeout(2500)
+        page.wait_for_timeout(500)
+        print("initial page:", page.url)
+        if not page.url.rstrip("/").endswith("/login"):
+            failures.append("GET / did not redirect to /login: %r" % page.url)
+        else:
+            if page.locator('form[action="/login"] input[name="user"]').count() == 0 or \
+                    page.locator('form[action="/login"] input[name="pass"]').count() == 0:
+                failures.append("the login page has no user/pass form")
+            page.fill('input[name="user"]', USER)
+            page.fill('input[name="pass"]', PASSWORD)
+            page.click('form[action="/login"] button[type="submit"]')
+            page.wait_for_function("() => location.pathname === '/'",
+                                   timeout=10000)
+            page.wait_for_timeout(2500)
 
         if page.title() != "Divinus":
             failures.append("unexpected title %r" % page.title())
+
+        cookie_text = page.evaluate("() => document.cookie || ''")
+        print("document.cookie after login:", cookie_text)
+        if "oko_session" in cookie_text:
+            failures.append("oko_session is visible to JavaScript (not HttpOnly)")
+        if page.locator('form[action="/logout"] button').count() == 0:
+            failures.append("the Sign out /logout form is missing")
 
         # The status bar is filled from /api/status.
         ip = page.inner_text("#sb_ip")
@@ -379,6 +400,23 @@ def main():
         log_note = (page.text_content("#log_note") or "").strip()
         if not log_note or log_note == "log_note":
             failures.append("the System log note is not translated")
+        # The Download button must be the attachment endpoint, not the inline
+        # /api/log used to refresh the card.
+        if page.locator("#log-download-btn").count() == 0:
+            failures.append("the System log Download button is missing")
+        else:
+            dl_href = page.get_attribute("#log-download-btn", "href") or ""
+            print("system log download href:", dl_href)
+            if dl_href != "/api/cmd?log":
+                failures.append("System log Download does not use /api/cmd?log: %r"
+                                % dl_href)
+            disp = page.evaluate(
+                "() => fetch('/api/cmd?log').then(r => r.headers.get("
+                "'Content-Disposition') || '')")
+            print("system log Content-Disposition:", disp)
+            if "attachment" not in disp.lower():
+                failures.append("System log download is not an attachment: %r"
+                                % disp)
         # The [sleep] hardening controls must carry a translated label, not a
         # raw data-i18n key.
         for key in ("sleep_usb_on_motion", "sleep_usb_wait", "sleep_sd_off"):
@@ -704,7 +742,7 @@ def main():
             return captured;
         }""")
         print("DNS warning shown:", "dns" in dns_warn.lower())
-        if "DNS" not in dns_warn and "DNS" not in dns_warn:
+        if not dns_warn or "DNS" not in dns_warn:
             failures.append("empty DNS warning was not shown for static IP")
 
         # Network: the mDNS card shows the published name and toggles through
@@ -795,10 +833,12 @@ def main():
 
         enabled = page.evaluate(
             "() => Array.from(document.querySelectorAll('[data-apply]'))"
-            ".filter(b => !b.disabled && b.getAttribute('data-apply').indexOf('osd-') !== 0).length")
-        print("enabled apply buttons after refresh:", enabled)
+            ".filter(b => !b.disabled && b.getAttribute('data-apply').indexOf('osd-') !== 0)"
+            ".map(b => b.id || b.getAttribute('data-apply'))")
+        print("enabled apply buttons after refresh:", len(enabled), enabled)
         if enabled:
-            failures.append("%d Apply buttons are enabled without edits" % enabled)
+            failures.append("%d Apply buttons are enabled without edits: %r" %
+                            (len(enabled), enabled))
 
         # Mobile: the automatic breakpoint moves the navigation into a bottom
         # 4x2 grid with short labels, drops the noisy status fields and keeps
@@ -832,6 +872,18 @@ def main():
             failures.append("mobile nav buttons are smaller than 40px")
         check_fit(page, "mobile 390x844", failures)
         page.screenshot(path=os.path.join(SHOTS, "mobile-system.png"), full_page=True)
+
+        # Sign out is a POST form; the browser returns to the login page.
+        page.click('#sidebar button[data-sec="system"]')
+        page.wait_for_timeout(500)
+        page.locator('form[action="/logout"] button').scroll_into_view_if_needed()
+        page.click('form[action="/logout"] button')
+        page.wait_for_function("() => location.pathname === '/login'",
+                               timeout=10000)
+        page.wait_for_timeout(500)
+        print("after logout:", page.url)
+        if page.locator('form[action="/login"] input[name="user"]').count() == 0:
+            failures.append("logout did not return to the /login form")
 
         browser.close()
 

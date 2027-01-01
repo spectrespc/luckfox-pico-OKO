@@ -113,6 +113,163 @@ def request(path, method="GET", body=None, content_type=None):
         return 0, {}, str(err).encode()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_RAW_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+def request_raw(path, method="GET", body=None, content_type=None, headers=None):
+    """Request without the default Basic header and without following 3xx."""
+    req = urllib.request.Request("http://%s%s" % (HOST, path), method=method)
+    if body is not None:
+        req.data = body
+        req.add_header("Content-Type",
+            content_type or "application/x-www-form-urlencoded")
+    for name, value in (headers or {}).items():
+        req.add_header(name, value)
+    try:
+        with _RAW_OPENER.open(req, timeout=TIMEOUT) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as err:
+        return err.code, err.headers, err.read()
+    except Exception as err:                       # noqa: BLE001 - report it
+        return 0, {}, str(err).encode()
+
+
+def _set_cookies(headers):
+    if headers is None:
+        return []
+    if hasattr(headers, "get_all"):
+        return headers.get_all("Set-Cookie") or []
+    value = headers.get("Set-Cookie")
+    return [value] if value else []
+
+
+def auth_checks(failures, checks):
+    """Cookie sessions /login and /logout; Basic auth stays supported."""
+    cookie = None
+    form_wrong = urllib.parse.urlencode({"user": USER,
+                                         "pass": PASSWORD + "-wrong"}).encode()
+    form_ok = urllib.parse.urlencode({"user": USER,
+                                      "pass": PASSWORD}).encode()
+    try:
+        checks += 1
+        status, _headers, _body = request_raw("/api/status")
+        if status != 401:
+            failures.append("GET /api/status without auth: expected 401, got %s"
+                            % status)
+        print("GET  %-18s %s (no auth)" % ("/api/status", status))
+
+        checks += 1
+        status, headers, _body = request_raw("/")
+        location = (headers.get("Location") or "") if headers else ""
+        if status != 302 or location != "/login":
+            failures.append("GET / without auth: expected 302 /login, got %s %r"
+                            % (status, location))
+        print("GET  %-18s %s -> %s" % ("/ (no auth)", status, location))
+
+        checks += 1
+        status, _headers, body = request_raw("/login")
+        if status != 200 or b"<form" not in body or b'name="pass"' not in body:
+            failures.append("GET /login: expected the login form, got HTTP %s"
+                            % status)
+        print("GET  %-18s %s" % ("/login", status))
+
+        checks += 1
+        status, headers, _body = request_raw("/login", "POST", form_ok,
+            headers={"Origin": "http://evil.example"})
+        if status != 403:
+            failures.append("POST /login cross-origin: expected 403, got %s"
+                            % status)
+        print("POST %-18s %s (cross-site)" % ("/login", status))
+
+        checks += 1
+        status, headers, _body = request_raw("/login", "POST", form_wrong)
+        if status != 401 or _set_cookies(headers):
+            failures.append("POST /login wrong password: expected 401 without "
+                            "cookie, got %s %r" %
+                            (status, _set_cookies(headers)))
+        print("POST %-18s %s (wrong password)" % ("/login", status))
+
+        checks += 1
+        status, headers, _body = request_raw("/login", "POST", form_ok)
+        cookies = _set_cookies(headers)
+        set_cookie = cookies[0] if cookies else ""
+        location = (headers.get("Location") or "") if headers else ""
+        if status != 303 or location != "/" or \
+                not set_cookie.startswith("oko_session=") or \
+                "HttpOnly" not in set_cookie or \
+                "SameSite=Strict" not in set_cookie or \
+                "Path=/" not in set_cookie:
+            failures.append("POST /login valid: HTTP %s Location %r Set-Cookie %r"
+                            % (status, location, set_cookie))
+        if set_cookie:
+            cookie = set_cookie.split(";", 1)[0]
+        print("POST %-18s %s cookie=%s" % ("/login", status,
+            "oko_session=..." if cookie else "missing"))
+
+        checks += 1
+        if cookie:
+            status, _headers, body = request_raw("/api/status",
+                headers={"Cookie": cookie})
+            try:
+                json.loads(body.decode())
+            except Exception:                      # noqa: BLE001
+                pass
+            if status != 200:
+                failures.append("GET /api/status with cookie: expected 200, "
+                                "got %s" % status)
+            print("GET  %-18s %s (cookie only)" % ("/api/status", status))
+        else:
+            failures.append("no session cookie to test /api/status")
+
+        checks += 1
+        status, headers, _body = request_raw("/logout", "POST", b"",
+            headers={"Cookie": cookie or ""})
+        sc = (_set_cookies(headers) or [""])[0]
+        location = (headers.get("Location") or "") if headers else ""
+        if status != 303 or location != "/login" or "Max-Age=0" not in sc:
+            failures.append("POST /logout: HTTP %s Location %r Set-Cookie %r"
+                            % (status, location, sc))
+        print("POST %-18s %s -> %s" % ("/logout", status, location))
+
+        checks += 1
+        if cookie:
+            status, _headers, _body = request_raw("/api/status",
+                headers={"Cookie": cookie})
+            if status != 401:
+                failures.append("GET /api/status after logout: expected 401, "
+                                "got %s" % status)
+            print("GET  %-18s %s (logged out cookie)" % ("/api/status", status))
+            cookie = None
+        else:
+            failures.append("no session cookie to verify logout")
+
+        checks += 1
+        status, _headers, _body = request_raw("/logout")
+        if status != 405:
+            failures.append("GET /logout: expected 405, got %s" % status)
+        print("GET  %-18s %s (expected 405)" % ("/logout", status))
+
+        checks += 1
+        status, _headers, _body = request("/api/status")
+        if status != 200:
+            failures.append("Basic auth after logout: expected 200, got %s"
+                            % status)
+        print("GET  %-18s %s (Basic after logout)" % ("/api/status", status))
+    finally:
+        if cookie:
+            try:
+                request_raw("/logout", "POST", b"",
+                    headers={"Cookie": cookie})
+            except Exception:                      # noqa: BLE001
+                pass
+    return checks
+
+
 def post_focus(query):
     status, _headers, body = request("/api/focus?" + query, "POST", b"")
     try:
@@ -965,6 +1122,18 @@ def main():
     print("GET  %-18s %s health=%s probe=%s fs_errors=%s" %
           ("/api/storage", status, storage.get("health"),
            storage.get("probe"), storage.get("fs_errors")))
+    if storage.get("health") in health_values and \
+            storage.get("health") != "ok":
+        for key in ("total_mb", "free_mb"):
+            if storage.get(key) is not None:
+                failures.append("GET /api/storage unhealthy %s: expected null, "
+                                "got %r" % (key, storage.get(key)))
+    elif storage.get("health") == "ok":
+        for key in ("total_mb", "free_mb"):
+            if storage.get(key) is not None and \
+                    not isinstance(storage.get(key), int):
+                failures.append("GET /api/storage %s: %r" %
+                                (key, storage.get(key)))
 
     checks += 1
     status, _headers, body = request("/api/storage?probe=1")
@@ -1032,9 +1201,13 @@ def main():
 
     checks += 1
     status, headers, body = request("/api/cmd?log")
-    if status != 200 or not body:
-        failures.append("log: HTTP %s, %d bytes" % (status, len(body)))
-    print("GET  %-18s %s (%d bytes)" % ("/api/cmd?log", status, len(body)))
+    disposition = (headers.get("Content-Disposition") or "") if headers else ""
+    if status != 200 or not body or "attachment" not in disposition.lower():
+        failures.append("log: HTTP %s, %d bytes, Content-Disposition %r" %
+                        (status, len(body), disposition))
+    print("GET  %-18s %s (%d bytes, %s)" %
+          ("/api/cmd?log", status, len(body),
+           "attachment" if "attachment" in disposition.lower() else disposition))
 
     checks += 1
     status, headers, body = request("/api/log")
@@ -1238,6 +1411,7 @@ def main():
     print("GET  %-18s %s %s/%s" % ("/api/time tz", status,
         dec.get("tz", "?"), dec.get("tz_current", "?")))
 
+    checks = auth_checks(failures, checks)
     checks = feature_checks(failures, checks)
     checks = focus_checks(failures, checks)
     checks = venc_live_checks(failures, checks)

@@ -1075,10 +1075,16 @@
 
 ### Безопасность
 
-- **KI-029. WebUI работает по HTTP Basic без HTTPS.**
-  Сессий и Logout нет (`/exit` останавливает сервер), пароли WebUI/RTSP/ONVIF
-  хранятся в `divinus.yaml` открытым текстом и не читаются через API.
-  Статус: **принятое ограничение**.
+- **KI-029. WebUI: cookie-сессии, но без HTTPS.**
+  С 2027-01-01 WebUI входит через `POST /login` и держит in-memory cookie-сессию
+  `oko_session` (HttpOnly, SameSite=Strict, idle 12 ч, absolute 24 ч, до 8
+  записей; при рестарте приложения и смене пароля все сессии теряются), выход —
+  `POST /logout`; API/RTSP/ONVIF по-прежнему принимают HTTP Basic. HTTPS не
+  поддерживается, передачи пароля по сети в открытом виде это не отменяет;
+  пароли WebUI/RTSP/ONVIF хранятся в `divinus.yaml` открытым текстом и не
+  читаются через API. Первичной смены пароля при первом входе нет.
+  Статус: **частично закрыто (cookie-сессии), принятое ограничение — HTTPS и
+  хранение пароля**.
 
 - **KI-030. Фабричный пароль нужно сменить.**
   WebUI/RTSP: `admin` / `oko-change-me`; SoftAP (`OKO-XXXX`): WPA2-PSK
@@ -2346,9 +2352,16 @@ DDR re-init.
 
 ### Security
 
-- **KI-029. The WebUI uses HTTP Basic without HTTPS.** There are no sessions or
-  logout (`/exit` stops the server), and WebUI/RTSP/ONVIF passwords are stored
-  in plaintext in `divinus.yaml`. Status: **accepted limitation**.
+- **KI-029. The WebUI has cookie sessions but no HTTPS.** Since 2027-01-01 the
+  WebUI signs in via `POST /login` and keeps an in-memory `oko_session` cookie
+  (HttpOnly, SameSite=Strict, 12 h idle, 24 h absolute, up to 8 entries; an
+  application restart or password change drops all sessions) and signs out via
+  `POST /logout`; the API/RTSP/ONVIF keep accepting HTTP Basic. HTTPS is still
+  absent, so the password is not protected in transit, and WebUI/RTSP/ONVIF
+  passwords remain in plaintext in `divinus.yaml` and are not readable via the
+  API. There is no first-run forced password change. Status: **partially
+  closed (cookie sessions); accepted limitation for HTTPS and password
+  storage**.
 
 - **KI-030. The factory password must be changed.** WebUI/RTSP use `admin` /
   `oko-change-me`; the SoftAP (`OKO-XXXX`) uses the WPA2-PSK

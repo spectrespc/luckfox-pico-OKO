@@ -47,6 +47,10 @@
 - `tests/sd_health_test.c` — хостовый тест разбора `/proc/mounts` (включая
   `ro`) и таблицы вердиктов SD (`ok/readonly/unmounted/unreadable/unformatted/
   absent`) из `source/src/sd_health.c`.
+- `tests/web_session_test.c` — хостовый тест in-memory сессий WebUI
+  (`source/src/web_session.c`: токен 32 hex, idle 12 ч, absolute 24 ч,
+  вытеснение 9-й сессии, удаление, `invalidate_all`, отказ при ошибке
+  `/dev/urandom`).
 - `source/src/analytics/` — OKO-модуль NPU-аналитики (`yolo.c`,
   `yolo_postprocess.c`, `models.c`).
 - `source/` — вендорские исходники без `.git`; `build.sh` и `remote.sh` upstream не
@@ -578,6 +582,11 @@ gcc -std=gnu99 -Wall -Wextra -O2 \
     project/app/divinus/tests/sd_health_test.c \
     project/app/divinus/source/src/sd_health.c \
     -o /tmp/sd_health_test && /tmp/sd_health_test
+gcc -std=gnu99 -Wall -Wextra -O2 \
+    -Iproject/app/divinus/source/src \
+    project/app/divinus/tests/web_session_test.c \
+    project/app/divinus/source/src/web_session.c \
+    -lpthread -o /tmp/web_session_test && /tmp/web_session_test
 ```
 
 ## OKO: WebUI и API по идеям `OpenIPC/majestic-webui` (2027-01-01)
@@ -618,6 +627,49 @@ gcc -std=gnu99 -Wall -Wextra -O2 \
   на время прошивки и ожидания возврата (неудачный опрос не считается
   ошибкой); предупреждение о пустом DNS для статического IP/Wi-Fi в EN/RU;
   `loadStreams()` строит таблицу через DOM/`textContent`.
+
+## OKO: cookie-сессии WebUI (2027-01-01)
+
+WebUI переведён с постоянного HTTP Basic на сессионный вход, Basic для API и
+скриптов сохранён:
+
+- `source/src/web_session.c/.h`: таблица до 8 сессий в памяти процесса, токен
+  16 байт из `/dev/urandom` (32 hex), idle 12 ч, absolute 24 ч, вытеснение
+  самой старой, `invalidate_all`; при ошибке `/dev/urandom` сессия не
+  создаётся. Мьютекс общий с HTTP-потоками; время передаётся параметром, что
+  позволяет тестировать истечение без `sleep`.
+- `server.c`: `GET /login` — встроенная HTML-форма EN/RU по
+  `Accept-Language` (inline CSS, без внешних ресурсов, `Cache-Control:
+  no-store`, `X-Frame-Options: DENY`), редирект `303 /` для уже
+  аутентифицированных; `POST /login` — `application/x-www-form-urlencoded`
+  `user`/`pass`, constant-time сравнение, same-origin guard (`403`), лимит
+  5 неудач/60 с на IP (`429`), успех — `303 /` +
+  `Set-Cookie: oko_session=...; Path=/; HttpOnly; SameSite=Strict;
+  Max-Age=86400`; `POST /logout` удаляет сессию и ставит `Max-Age=0`, `GET
+  /logout` — `405`. Без учётных данных `GET /`/`/index.html` отдаёт
+  `302 /login`, остальные пути — прежний `401 Basic`; cookie-сессия
+  принимается и в `stream_request_allowed` (статика, JPEG, `/api/update/upload`).
+- `res/index.html`: удалён устаревший текст «HTTP Basic без выхода», добавлена
+  POST-кнопка «Выйти» (`/logout`), при `401` `request`/`loadLog` один раз
+  переходят на `/login` без цикла, смена пароля показывает подтверждение и
+  переводит на `/login`; `Set-Cookie` и редиректы формируются с корректным
+  CRLF.
+- `/api/web-auth` после смены пароля вызывает `web_session_invalidate_all()`,
+  отвечает `"signed_out":true`; `/api/cmd?restart` и рестарт процесса сессии
+  теряют (они только в RAM).
+- Попутно `updateSleepCard()` больше не пишет `aov_mcu=false` при
+  `aov_available=false` (иначе опрос статуса помечал карточку «Питание и сон»
+  изменённой без действия пользователя на SC230AI-профиле).
+
+Проверено на стенде (2027-01-01, `api_check` 181/0, `ui_check` зелёный):
+`GET /` без входа → `302 /login`, неверный пароль → `401`, 5 ошибок → `429`,
+успех → `303 /` + `HttpOnly`/`SameSite=Strict`, cookie-only `/api/status` и
+`/image.jpg` → `200`, `/api/update/upload` с cookie проходит авторизацию
+(битый пакет отклонён `package-invalid`), `POST /logout` инвалидирует cookie,
+`GET /logout` → `405`, Basic после выхода работает; смена пароля инвалидирует
+сессию и возвращает фабричный пароль; `/api/cmd?restart` с cookie сбрасывает
+сессии и лимит ошибок; браузерный `ui_check` входит через форму, видит пустой
+`document.cookie` (HttpOnly) и выходит на `/login`.
 
 ## Портированные исправления upstream (2026-12-31)
 

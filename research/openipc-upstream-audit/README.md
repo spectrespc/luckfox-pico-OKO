@@ -92,7 +92,7 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
 | Время записей по часам камеры («Two clocks») | `docs/live-player.md` §516, `www/a/recordings.js` (`3d4324f7`) | `server.c` `/api/recordings` `camera_time`; `res/index.html` таблица архива | взято (время камеры + title с временем браузера) |
 | Страница/карточка логов | `www/a/logs.js`, `www/cgi-bin/logs.cgi` (`3d4324f7`) | `server.c` `GET /api/log`; `res/index.html` карточка «Системный журнал» (обновить/пауза/фильтр/скачать) | взято (один файл `/var/log/messages`) |
 | Постоянный статус хода обновления ПО | `www/a/update.js` (`3d4324f7`) | `res/index.html` `#update-banner` + `updateReconnect` | взято (баннер на время прошивки/reboot) |
-| Cookie-сессии/login/logout, POST-only мутации | `www/login.html`, `www/cgi-bin/*` (`3d4324f7`) | сервер `server.c`/`res/index.html` | отклонено в этой итерации — отдельный проект (пакет C) |
+| Cookie-сессии/login/logout, POST-only мутации | `www/login.html`, `www/cgi-bin/*` (`3d4324f7`) | `source/src/web_session.c/.h`, `server.c` (`/login`, `/logout`), `res/index.html`, `tests/web_session_test.c`, `bench/api_check.py`/`ui_check.py` | взято в пакете C (2027-01-01): `/login` и `/logout` POST-only, сессии `oko_session` (HttpOnly, SameSite=Strict, idle 12 ч, absolute 24 ч, лимит 5 ошибок/60 с); остальные мутации сохраняют GET для совместимости |
 | Уведомления/доставка (text-only fallback, суточные счётчики) | `docs/notifications.md`, `www/a/update.js`-подход | уже есть `http_post.c`/`mqtt_post.c`/`record_clip.c` | отложено (низкий приоритет, сверять с `services/events`) |
 | WebRTC/ICE/talk-back, HEVC-WASM, `mjcrypto`, schema-driven настройки, PTZ/Pelco, IR-cut/day-night, `timezone.js`, `sdscan`, counting-зоны | `CLAUDE.md`, `www/a/preview-*.js`, `www/a/mjcrypto.js`, `www/a/time.js`, `www/cgi-bin/counting.cgi` (`3d4324f7`) | нет соответствующего бэкенда/железа в OKO | не применимо |
 
@@ -109,15 +109,25 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   наш `F35SQA001G` есть в вендорской таблице; `8170cfab` (DT-оверлеи до
   unflatten) — идея на будущее.
 
+**Закрыто в итерации (2027-01-01):**
+
+- `format` SD: `libfdisk`/`sfdisk` 2.41.5 из buildroot требуют
+  `blkid_wipe_all@BLKID_2_40`, а `eudev`-пакет (util-linux 2.37.2)
+  перезаписывал `libblkid.so.1.1.0` в rootfs более старой версией. Исправлено
+  в `project/build.sh` (`__FIX_OKO_LIBBLKID` возвращает `libblkid` 2.41.5 из
+  buildroot target после eudev), образ пересобран; на стенде проверены
+  API-format, метка `OKO`, лестница `OKO_SD_VERIFY_LADDER=1` (4–64 МиБ) и
+  запись/архив после формата.
+- пакет C: cookie-сессии `/login`/`/logout`, HttpOnly/SameSite=Strict,
+  лимит 5 ошибок/60 с, инвалидация при смене пароля и рестарте; Basic для
+  API/RTSP сохранён; first-run смена пароля остаётся открытой.
+
 **Отложено (P2 / идеи, без кода в этой итерации):**
 
-- `divinus`: RVE motion (#122), recorder guard (#114), OSD anchors (#111),
-  auth-сессии (#112/#121), issue #95 (откат конфига), T31/AK исправления.
-- `majestic-webui`: memory guard для клипов (связано с KI-006), fallback
-  превью, cookie-сессии/first-run пароль (KI-029), правило «ошибка API ≠
-  факт», уведомления.
-- `OpenIPC/linux`: SFC clock cap (только A/B soak), generic SPI-NAND,
-  built-in DT overlays.
+- `divinus`: уведомления (text-only fallback/отчёт о доставке), focus-by-ear,
+  разбор PR #114/#119/#120/#73/#76/#113/#95; first-run смена пароля WebUI;
+- `majestic-webui`: RAM guard для `/tmp`-клипов (связано с KI-006);
+- `OpenIPC/linux`: SFC clock cap 25 МГц (только A/B soak для KI-071).
 
 **Процесс:**
 
@@ -159,6 +169,13 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   `res/index.html` (health/stale/логи/превью/баннер/DNS),
   `oko-sdcard`/`oko-wifi` — перенос идей majestic-webui;
   `tests/sd_health_test.c` — хостовый тест `/proc/mounts` и вердиктов.
+- `project/app/divinus/source/src/web_session.c/.h`, `server.c` (`/login`,
+  `/logout`, `cookie_extract_session`, `send_login_page`, лимит ошибок),
+  `res/index.html` (форма-редирект, кнопка «Выйти», 401→`/login`),
+  `tests/web_session_test.c`, `bench/api_check.py` (cookie/401/403/429),
+  `bench/ui_check.py` (вход формой, HttpOnly, выход) — пакет C;
+  `project/build.sh` (`__FIX_OKO_LIBBLKID`) — исправление rootfs libblkid,
+  формат и лестница проверки microSD на стенде 2027-01-01.
 
 ## Ссылки
 

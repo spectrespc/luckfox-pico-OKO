@@ -26,15 +26,76 @@ use `POST`.
 `/api/cmd/import`). The WebUI shows/hides its restart banner from this flag and
 never parses the human-readable `note` text.
 
+**OKO:** the remaining setting endpoints apply live and do not restart the
+application, so they intentionally have no `restart_required` field:
+`/api/audio`, `/api/jpeg`, `/api/mjpeg`, `/api/night`, `/api/aiisp`, `/api/iq`,
+`/api/record`, `/api/http_post`, `/api/mqtt`, `/api/clip`, `/api/stream`,
+`/api/network` and `/api/wifi` (the helper applies the new interface settings
+after the response is flushed, without restarting the server), `/api/mdns`,
+the NTP part of `/api/time` (only a time-zone change restarts and reports
+`restart_required:true`), `/api/focus`, `/api/flash`, `/api/models`, `/api/vpn`
+and `/api/storage`. Audit of 2027-01-01.
+
 ## Authentication
 
-If authentication is enabled, all requests must include a basic authentication header:
+If authentication is enabled, API and media requests accept either an HTTP
+Basic header or the browser cookie session created by `/login`:
 
 ```
 Authorization: Basic [ENCODED_CREDENTIALS]
 ```
 
-where \[ENCODED_CREDENTIALS\] is a string representing a Base64-encoded string formatted this way: `username:password`. For example, if your username was "admin", and your password "secret", the header's value would be encoded from "admin:secret" to "YWRtaW46c2VjcmV0".
+where \[ENCODED_CREDENTIALS\] is a string representing a Base64-encoded string
+formatted this way: `username:password`. For example, if your username was
+"admin", and your password "secret", the header's value would be encoded from
+"admin:secret" to "YWRtaW46c2VjcmV0".
+
+**OKO browser sign-in.** The WebUI uses an in-memory cookie session so the
+password is not sent with every request and the browser can sign out. The
+session token is 16 bytes from `/dev/urandom` as 32 lowercase hex characters;
+at most 8 sessions are kept (the oldest is evicted), the idle timeout is 12 h
+and the absolute lifetime is 24 h. Sessions live only in the `divinus`
+process: an application restart, `/api/cmd?restart` or a password change
+drops all of them and the browser signs in again. HTTP is still unencrypted
+and the password remains in `divinus.yaml` in plain text (KI-029).
+
+`GET /` and `/index.htm(l)` without credentials when authentication is active
+(and not excluded by `web_auth_skiplocal`) answer `302 Location: /login`
+instead of a `401` Basic challenge; all other unauthenticated paths keep the
+`401` + `WWW-Authenticate: Basic` response. A request carrying an
+`Authorization` header that does not match still gets `401`. Cookie sessions
+are accepted by the normal API paths, the media/static paths and the streamed
+`/api/update/upload` path.
+
+#### `/login`
+
+`GET` serves a self-contained HTML sign-in form (inline CSS, no external
+resources, EN or RU by the first `Accept-Language` token). If the request is
+already authenticated (valid cookie, valid Basic, `web_auth_skiplocal` local
+client, or `web_enable_auth: false`) it answers `303 Location: /`. All
+responses carry `Cache-Control: no-store`; the form has `X-Frame-Options:
+DENY`.
+
+`POST` accepts `application/x-www-form-urlencoded` with `user` and `pass`:
+
+| Case | Response |
+|------|----------|
+| Cross-site `Origin` / `Referer` / `Sec-Fetch-Site` | `403` |
+| More than 5 failed attempts from one client IP within 60 s | `429` (checked before the credentials, so a correct password is also refused during the window) |
+| Wrong user or password | `401` HTML form with a generic message, no cookie |
+| `/dev/urandom` unreadable | `500`, no session created |
+| Success | `303 Location: /` and `Set-Cookie: oko_session=<32 hex>; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400` |
+
+The credentials are compared in constant time; a successful sign-in clears
+that IP's failure window and logs a line in `/var/log/messages`.
+
+#### `/logout`
+
+`POST` only (`GET` answers `405`). It rejects cross-site requests with `403`,
+removes the cookie's session (if any), clears the cookie with
+`Set-Cookie: oko_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` and
+answers `303 Location: /login`. The WebUI "Sign out" button is a POST form to
+this endpoint.
 
 ## Endpoints
 
@@ -67,7 +128,8 @@ Calls various integrated commands.
 `GET` only; returns the same tail of `/var/log/messages` (up to 256 KiB) inline
 as `text/plain; charset=utf-8` for the WebUI System log card. If the file is
 missing it answers `{"error":"unavailable","reason":"the system log is not
-available","hint":...}`; an existing empty file is an empty 200 response.
+available","hint":...}`; an existing empty file is an empty 200 response. The
+card's Download button uses the attachment `/api/cmd?log` endpoint.
 
 #### `/api/cmd/import`
 
@@ -94,8 +156,9 @@ for a file that is not a divinus configuration.
 
 #### `/api/web-auth`
 
-**OKO.** Changes the WebUI credentials. `POST` only; the current credentials must
-be supplied because HTTP Basic has no session.
+**OKO.** Changes the WebUI credentials. `POST` only; the current credentials
+must be supplied (`pass_old` is compared with the stored password). Every
+cookie session, including the current one, is invalidated.
 
 | Parameter | Description |
 |-----------|-------------|
@@ -109,9 +172,11 @@ curl -u admin:secret -X POST \
   http://<DUT>/api/web-auth
 ```
 
-The change is saved immediately; the page must be reloaded and the browser will
-ask for the new credentials. Answers `{"error":"forbidden"}` when the current
-user name or password is wrong.
+The change is saved immediately and all `oko_session` cookies stop working.
+The response contains `"signed_out":true`; the WebUI shows the confirmation and
+redirects to `/login` (a Basic client uses the new credentials on its next
+request). Answers `{"error":"forbidden"}` when the current user name or
+password is wrong.
 
 #### `/api/isp`
 
@@ -1479,7 +1544,10 @@ while a format/unmount is running. `format_token` changes after every successful
 format; `confirm=FORMAT` and the current token are both required, so a CSRF or
 stale WebUI request cannot destroy the card.
 
-`health` is computed server-side from `/proc/mounts` and `/run/oko-sd.state`
+`total_mb` and `free_mb` are `null`, not `0`, whenever `health` is not `ok`
+or the mounted capacity cannot be read; they match the `sd_free_mb` /
+`sd_total_mb` tri-state of `/api/status`. `health` is computed server-side
+from `/proc/mounts` and `/run/oko-sd.state`
 (`ok`, `readonly`, `unmounted`, `unreadable`, `unformatted`, `absent`);
 `readonly` comes from the `ro` mount option even when `statvfs` still reports
 the old free space. `probe` is `ok`/`failed` when `probe=1` wrote, synced and

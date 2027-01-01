@@ -859,6 +859,7 @@ function build_sysdrv() {
 			rm -rf $rootfs_out_dir
 		fi
 		tar xf $rootfs_tarball -C $RK_PROJECT_OUTPUT
+		__FIX_OKO_LIBBLKID "$rootfs_out_dir"
 	else
 		msg_error "Not found rootfs tarball: $rootfs_tarball"
 		exit 1
@@ -983,6 +984,7 @@ function build_rootfs() {
 			rm -rf $rootfs_out_dir
 		fi
 		tar xf $rootfs_tarball -C $RK_PROJECT_OUTPUT
+		__FIX_OKO_LIBBLKID "$rootfs_out_dir"
 	else
 		msg_error "Not found rootfs tarball: $rootfs_tarball"
 		exit 1
@@ -1619,6 +1621,29 @@ function __PACKAGE_USERDATA() {
 	fi
 }
 
+# OKO: the eudev board package builds its own util-linux 2.37.2 and
+# copies lib/libblkid.so.1.1.0 into the sysdrv rootfs after buildroot has
+# unpacked util-linux 2.41.5.  The resulting mismatch breaks sfdisk/fdisk:
+# libfdisk 2.41.5 needs blkid_wipe_all@BLKID_2_40, which the older libblkid
+# does not export, so "oko-sdcard format" fails with a symbol lookup error.
+# Keep the buildroot target's libblkid (all eudev symbols are a subset).
+function __FIX_OKO_LIBBLKID() {
+	local dir="$1" src="$BUILDROOT_PATH/output/target/lib/libblkid.so.1.1.0"
+	[ "$LF_TARGET_ROOTFS" = "buildroot" ] || return 0
+	[ -n "$dir" ] && [ -f "$src" ] || return 0
+	grep -aq 'blkid_wipe_all' "$src" || return 0
+	if [ -f "$dir/lib/libblkid.so.1.1.0" ] &&
+		cmp -s "$src" "$dir/lib/libblkid.so.1.1.0"; then
+		return 0
+	fi
+	mkdir -p "$dir/lib" "$dir/usr/lib"
+	cp -f "$src" "$dir/lib/libblkid.so.1.1.0"
+	ln -sf libblkid.so.1.1.0 "$dir/lib/libblkid.so.1"
+	ln -sf libblkid.so.1.1.0 "$dir/lib/libblkid.so"
+	ln -sf ../../lib/libblkid.so.1.1.0 "$dir/usr/lib/libblkid.so"
+	msg_info "Restored buildroot libblkid (eudev util-linux 2.37.2 overwrote it)"
+}
+
 function __PACKAGE_ROOTFS() {
 	local rootfs_tarball rootfs_out_dir
 	rootfs_tarball="$RK_PROJECT_PATH_SYSDRV/rootfs_${RK_LIBC_TPYE}_${RK_CHIP}.tar"
@@ -1627,6 +1652,8 @@ function __PACKAGE_ROOTFS() {
 		msg_error "Build rootfs is not yet complete, packaging cannot proceed!"
 		exit 0
 	fi
+
+	__FIX_OKO_LIBBLKID "$RK_PROJECT_PACKAGE_ROOTFS_DIR"
 
 	# OKO/KI-085: the vendor Makefile extracts rootfs_script.tar into the
 	# buildroot target only for the ramdisk build; the normal buildroot

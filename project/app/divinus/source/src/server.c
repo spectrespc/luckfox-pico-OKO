@@ -24,6 +24,7 @@
 #include "sd_health.h"
 #include "update.h"
 #include "vpn.h"
+#include "web_session.h"
 #include "wifi.h"
 #include "analytics/models.h"
 #include "analytics/yolo.h"
@@ -87,10 +88,18 @@ const http_error_t http_errors[] = {
     {403, "Forbidden", "You have been denied access to this resource."},
     {404, "Not Found", "The requested resource was not found."},
     {405, "Method Not Allowed", "This method is not handled on this endpoint."},
+    {429, "Too Many Requests", "Too many failed sign-in attempts. Try again later."},
     {500, "Internal Server Error", "An invalid operation was caught on this request."},
     {501, "Not Implemented", "The server does not support the functionality."}
 };
 http_header_t http_headers[17] = {{"\0", "\0"}};
+
+/* Defined further down; the auth/login helpers below send through them. */
+int send_to_fd(int fd, char *buf, ssize_t size);
+void send_http_error(int fd, int code);
+char *request_header(const char *name);
+static void close_socket_fd(int sockFd);
+static void send_and_close(int client_fd, char *buf, ssize_t size);
 
 int server_fd = -1;
 pthread_t server_thread_id;
@@ -131,6 +140,27 @@ static bool ip_whitelisted(const char *client_ip)
     return false;
 }
 
+/* Constant-time string comparison for credentials.  Length is not secret
+ * here (the configured user name and password length are visible in the yaml),
+ * but the characters are compared without an early exit. */
+static bool constant_time_equal(const char *a, const char *b)
+{
+    size_t la, lb, n;
+    unsigned char diff = 0;
+
+    if (!a || !b) return false;
+    la = strlen(a);
+    lb = strlen(b);
+    diff = (unsigned char)(la != lb);
+    n = la > lb ? la : lb;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char ca = i < la ? (unsigned char)a[i] : 0;
+        unsigned char cb = i < lb ? (unsigned char)b[i] : 0;
+        diff |= ca ^ cb;
+    }
+    return diff == 0;
+}
+
 static bool credentials_valid(const char *auth)
 {
     char cred[80], valid[192];
@@ -140,7 +170,286 @@ static bool credentials_valid(const char *auth)
         app_config.web_auth_pass);
     snprintf(valid, sizeof(valid), "Basic ");
     base64_encode(valid + 6, cred, strlen(cred));
-    return !strcmp(auth, valid);
+    return constant_time_equal(auth, valid);
+}
+
+static bool token_is_valid(const char *token)
+{
+    size_t len = 0;
+
+    if (!token) return false;
+    while (token[len] && len <= WEB_SESSION_TOKEN_CHARS) len++;
+    if (len != WEB_SESSION_TOKEN_CHARS) return false;
+    for (int i = 0; i < WEB_SESSION_TOKEN_CHARS; i++) {
+        char c = token[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return true;
+}
+
+/* Extract "oko_session=<32 hex>" from a Cookie header.  Returns false when
+ * the cookie is absent or malformed. */
+static bool cookie_extract_session(const char *cookie, char *out, size_t out_size)
+{
+    const char *p = cookie;
+
+    if (!cookie || !out || out_size < WEB_SESSION_TOKEN_CHARS + 1) return false;
+    while (p && *p) {
+        const char *name, *value, *end;
+        size_t name_len, value_len;
+
+        while (*p == ' ' || *p == '\t' || *p == ';') p++;
+        if (!*p) break;
+        name = p;
+        while (*p && *p != '=' && *p != ';') p++;
+        name_len = (size_t)(p - name);
+        if (*p != '=') {
+            while (*p && *p != ';') p++;
+            continue;
+        }
+        value = ++p;
+        while (*p && *p != ';') p++;
+        end = p;
+        while (value < end && (*value == ' ' || *value == '\t')) value++;
+        while (end > value && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        value_len = (size_t)(end - value);
+        if (name_len == strlen(WEB_SESSION_COOKIE_NAME) &&
+            !strncasecmp(name, WEB_SESSION_COOKIE_NAME, name_len)) {
+            if (value_len != WEB_SESSION_TOKEN_CHARS) return false;
+            memcpy(out, value, WEB_SESSION_TOKEN_CHARS);
+            out[WEB_SESSION_TOKEN_CHARS] = '\0';
+            return token_is_valid(out);
+        }
+        if (*p == ';') p++;
+    }
+    return false;
+}
+
+static bool request_session_token(char *out, size_t out_size)
+{
+    for (http_header_t *h = http_headers; h->name; h++) {
+        if (!strcasecmp(h->name, "Cookie") &&
+            cookie_extract_session(h->value, out, out_size))
+            return true;
+    }
+    return false;
+}
+
+static bool request_session_valid(void)
+{
+    char token[WEB_SESSION_TOKEN_CHARS + 1];
+
+    if (!request_session_token(token, sizeof(token))) return false;
+    return web_session_valid(token, time(NULL));
+}
+
+static bool client_ip_string(int fd, char *out, size_t out_size)
+{
+    struct sockaddr_in client_sock;
+    socklen_t client_sock_len = sizeof(client_sock);
+
+    if (!out || out_size < 8) return false;
+    out[0] = '\0';
+    memset(&client_sock, 0, sizeof(client_sock));
+    if (getpeername(fd, (struct sockaddr *)&client_sock, &client_sock_len))
+        return false;
+    if (client_sock.sin_family != AF_INET) return false;
+    return inet_ntop(AF_INET, &client_sock.sin_addr, out, (socklen_t)out_size) != NULL;
+}
+
+static bool client_skip_auth(int fd)
+{
+    char ip[16];
+
+    if (!app_config.web_auth_skiplocal) return false;
+    return client_ip_string(fd, ip, sizeof(ip)) && is_local_address(ip);
+}
+
+/* Failed sign-in throttle: at most 5 failures per 60 s per client IP. */
+#define LOGIN_ATTEMPT_MAX 16
+#define LOGIN_FAILURE_LIMIT 5
+#define LOGIN_FAILURE_WINDOW 60
+typedef struct {
+    char ip[16];
+    time_t since;
+    int failures;
+} login_attempt_t;
+static login_attempt_t login_attempts[LOGIN_ATTEMPT_MAX];
+static pthread_mutex_t login_attempts_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static bool login_rate_limited(const char *ip, time_t now)
+{
+    bool limited = false;
+
+    pthread_mutex_lock(&login_attempts_mutex);
+    for (int i = 0; i < LOGIN_ATTEMPT_MAX; i++) {
+        login_attempt_t *a = &login_attempts[i];
+        if (!a->ip[0] || strcmp(a->ip, ip)) continue;
+        if (now - a->since >= LOGIN_FAILURE_WINDOW) {
+            a->ip[0] = '\0';
+            break;
+        }
+        limited = a->failures >= LOGIN_FAILURE_LIMIT;
+        break;
+    }
+    pthread_mutex_unlock(&login_attempts_mutex);
+    return limited;
+}
+
+static void login_record_failure(const char *ip, time_t now)
+{
+    int slot = -1, oldest = 0;
+    time_t oldest_since = 0;
+
+    pthread_mutex_lock(&login_attempts_mutex);
+    for (int i = 0; i < LOGIN_ATTEMPT_MAX; i++) {
+        login_attempt_t *a = &login_attempts[i];
+        if (a->ip[0] && !strcmp(a->ip, ip)) {
+            if (now - a->since >= LOGIN_FAILURE_WINDOW) {
+                a->since = now;
+                a->failures = 0;
+            }
+            a->failures++;
+            pthread_mutex_unlock(&login_attempts_mutex);
+            return;
+        }
+        if (!a->ip[0] && slot < 0) slot = i;
+        if (a->ip[0] && (slot < 0 || a->since < oldest_since)) {
+            oldest_since = a->since;
+            oldest = i;
+        }
+    }
+    if (slot < 0) slot = oldest;
+    snprintf(login_attempts[slot].ip, sizeof(login_attempts[slot].ip), "%s", ip);
+    login_attempts[slot].since = now;
+    login_attempts[slot].failures = 1;
+    pthread_mutex_unlock(&login_attempts_mutex);
+}
+
+static void login_clear_attempts(const char *ip)
+{
+    pthread_mutex_lock(&login_attempts_mutex);
+    for (int i = 0; i < LOGIN_ATTEMPT_MAX; i++)
+        if (login_attempts[i].ip[0] && !strcmp(login_attempts[i].ip, ip))
+            memset(&login_attempts[i], 0, sizeof(login_attempts[i]));
+    pthread_mutex_unlock(&login_attempts_mutex);
+}
+
+static bool request_wants_russian(void)
+{
+    const char *lang = request_header("Accept-Language");
+
+    if (!lang) return false;
+    while (*lang == ' ' || *lang == ',' || *lang == '\t') lang++;
+    return (lang[0] == 'r' || lang[0] == 'R') &&
+        (lang[1] == 'u' || lang[1] == 'U') &&
+        (!lang[2] || lang[2] == ',' || lang[2] == ';' || lang[2] == '-' ||
+         lang[2] == ' ');
+}
+
+static void send_redirect(int fd, int code, const char *location,
+    const char *set_cookie)
+{
+    char response[512];
+    int len = snprintf(response, sizeof(response),
+        "HTTP/1.1 %d %s\r\n"
+        "Location: %s\r\n"
+        "Cache-Control: no-store\r\n"
+        "%s%s%s"
+        "Content-Length: 0\r\n"
+        "Connection: close\r\n\r\n",
+        code, code == 303 ? "See Other" : "Found",
+        location,
+        set_cookie ? "Set-Cookie: " : "",
+        set_cookie ? set_cookie : "",
+        set_cookie ? "\r\n" : "");
+
+    send_and_close(fd, response, len);
+}
+
+static void send_login_page(int fd, int status, bool russian, const char *error)
+{
+    char body[4096];
+    char response[4608];
+    const char *title = russian ? "Вход — Divinus" : "Sign in — Divinus";
+    const char *user_label = russian ? "Имя пользователя" : "Username";
+    const char *pass_label = russian ? "Пароль" : "Password";
+    const char *submit = russian ? "Войти" : "Sign in";
+    const char *err_text = error ? error : "";
+    int body_len, len;
+
+    body_len = snprintf(body, sizeof(body),
+        "<!DOCTYPE html>\n<html lang=\"%s\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<title>%s</title><style>"
+        "body{margin:0;min-height:100vh;display:flex;align-items:center;"
+        "justify-content:center;background:#111;color:#eee;"
+        "font:15px/1.4 system-ui,sans-serif}"
+        "main{width:min(22em,90vw);padding:1.6em;border-radius:10px;"
+        "background:#1d1d1f;box-shadow:0 8px 30px rgba(0,0,0,.4)}"
+        "h1{margin:0 0 1em;font-size:1.35em}"
+        "label{display:block;margin:0 0 .9em}"
+        "input{display:block;width:100%%;box-sizing:border-box;margin-top:.3em;"
+        "padding:.55em .6em;border:1px solid #444;border-radius:6px;"
+        "background:#111;color:#eee;font:inherit}"
+        "button{width:100%%;padding:.6em;border:0;border-radius:6px;"
+        "background:#2f7dde;color:#fff;font:inherit;cursor:pointer}"
+        ".err{margin:0 0 .9em;color:#ff8a80}"
+        "</style></head><body><main><h1>Divinus</h1>"
+        "%s%s%s"
+        "<form method=\"post\" action=\"/login\">"
+        "<label>%s<input name=\"user\" autocomplete=\"username\" "
+        "required autofocus></label>"
+        "<label>%s<input name=\"pass\" type=\"password\" "
+        "autocomplete=\"current-password\" required></label>"
+        "<button type=\"submit\">%s</button></form></main></body></html>\n",
+        russian ? "ru" : "en", title,
+        err_text[0] ? "<p class=\"err\">" : "", err_text,
+        err_text[0] ? "</p>" : "",
+        user_label, pass_label, submit);
+    if (body_len < 0 || (size_t)body_len >= sizeof(body)) {
+        send_http_error(fd, 500);
+        return;
+    }
+    len = snprintf(response, sizeof(response),
+        "HTTP/1.1 %d %s\r\n"
+        "Content-Type: text/html; charset=utf-8\r\n"
+        "Cache-Control: no-store\r\n"
+        "X-Frame-Options: DENY\r\n"
+        "Content-Length: %d\r\n"
+        "Connection: close\r\n\r\n",
+        status, status == 200 ? "OK" : "Unauthorized", body_len);
+    send_to_fd(fd, response, len);
+    send_to_fd(fd, body, body_len);
+    close_socket_fd(fd);
+}
+
+static void decode_form_component(const char *src, char *out, size_t out_size)
+{
+    size_t used = 0;
+
+    if (!out || out_size == 0) return;
+    out[0] = '\0';
+    if (!src) return;
+    while (*src && used + 1 < out_size) {
+        unsigned char c = (unsigned char)*src++;
+        if (c == '+') c = ' ';
+        else if (c == '%' && src[0] && src[1]) {
+            int hi = src[0] >= '0' && src[0] <= '9' ? src[0] - '0' :
+                (src[0] >= 'a' && src[0] <= 'f' ? src[0] - 'a' + 10 :
+                (src[0] >= 'A' && src[0] <= 'F' ? src[0] - 'A' + 10 : -1));
+            int lo = src[1] >= '0' && src[1] <= '9' ? src[1] - '0' :
+                (src[1] >= 'a' && src[1] <= 'f' ? src[1] - 'a' + 10 :
+                (src[1] >= 'A' && src[1] <= 'F' ? src[1] - 'A' + 10 : -1));
+            if (hi >= 0 && lo >= 0) {
+                c = (unsigned char)((hi << 4) | lo);
+                src += 2;
+            }
+        }
+        if (c < 0x20 || c == 0x7f) continue;
+        out[used++] = (char)c;
+    }
+    out[used] = '\0';
 }
 
 static char storageFormatToken[17];
@@ -1314,10 +1623,18 @@ static bool stream_request_allowed(int fd, const char *block, int len)
 
     {
         char auth[512];
-        if (raw_header(block, len, "Authorization", auth, sizeof(auth)))
-            return false;
-        return credentials_valid(auth);
+        if (!raw_header(block, len, "Authorization", auth, sizeof(auth)) &&
+            credentials_valid(auth))
+            return true;
     }
+    {
+        char cookie[1024], token[WEB_SESSION_TOKEN_CHARS + 1];
+        if (!raw_header(block, len, "Cookie", cookie, sizeof(cookie)) &&
+            cookie_extract_session(cookie, token, sizeof(token)) &&
+            web_session_valid(token, time(NULL)))
+            return true;
+    }
+    return false;
 }
 
 /* 1 = the upload already finished, 0 = keep streaming, -1 = answered/closed. */
@@ -1763,24 +2080,112 @@ void respond_request(http_request_t *req) {
         return;
     }
 
-    if (app_config.web_enable_auth) {
-        bool should_skip_auth = false;
+    /* OKO: browser sign-in with an HttpOnly cookie.  GET shows the form (or
+     * redirects home when already authenticated); POST checks the credentials,
+     * records a failure per IP and creates a session.  Basic auth stays valid
+     * for scripts and API clients. */
+    if (EQUALS(req->uri, "/login")) {
+        if (EQUALS(req->method, "GET")) {
+            if (!app_config.web_enable_auth || client_skip_auth(req->clntFd) ||
+                credentials_valid(request_header("Authorization")) ||
+                request_session_valid())
+                send_redirect(req->clntFd, 303, "/", NULL);
+            else
+                send_login_page(req->clntFd, 200, request_wants_russian(), NULL);
+            return;
+        }
+        /* POST /login */
+        if (!app_config.web_enable_auth) {
+            send_redirect(req->clntFd, 303, "/", NULL);
+            return;
+        }
+        if (cross_site_request()) {
+            send_http_error(req->clntFd, 403);
+            return;
+        }
+        {
+            char ip[16] = "unknown", user[64] = "", pass[64] = "";
+            char *body = req->payload ? req->payload : "";
+            char *cursor = body;
+            char *pair;
+            time_t now = time(NULL);
+            bool russian = request_wants_russian();
 
-        if (app_config.web_auth_skiplocal) {
-            struct sockaddr_in client_sock;
-            socklen_t client_sock_len = sizeof(client_sock);
-            memset(&client_sock, 0, client_sock_len);
-
-            if (getpeername(req->clntFd, (struct sockaddr *)&client_sock, &client_sock_len) == 0) {
-                char *client_ip = inet_ntoa(client_sock.sin_addr);
-                should_skip_auth = is_local_address(client_ip);
+            client_ip_string(req->clntFd, ip, sizeof(ip));
+            if (login_rate_limited(ip, now)) {
+                send_http_error(req->clntFd, 429);
+                return;
+            }
+            while (cursor && (pair = split(&cursor, "&")) != NULL) {
+                char *eq = strchr(pair, '=');
+                if (eq) *eq++ = '\0';
+                if (EQUALS(pair, "user"))
+                    decode_form_component(eq, user, sizeof(user));
+                else if (EQUALS(pair, "pass") || EQUALS(pair, "password"))
+                    decode_form_component(eq, pass, sizeof(pass));
+            }
+            if (!constant_time_equal(user, app_config.web_auth_user) ||
+                !constant_time_equal(pass, app_config.web_auth_pass)) {
+                login_record_failure(ip, now);
+                send_login_page(req->clntFd, 401, russian,
+                    russian ? "Неверное имя пользователя или пароль." :
+                        "Invalid user name or password.");
+                return;
+            }
+            login_clear_attempts(ip);
+            {
+                char token[WEB_SESSION_TOKEN_CHARS + 1];
+                char cookie[160];
+                if (!web_session_create(now, token, sizeof(token))) {
+                    send_http_error(req->clntFd, 500);
+                    return;
+                }
+                snprintf(cookie, sizeof(cookie),
+                    "%s=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d",
+                    WEB_SESSION_COOKIE_NAME, token,
+                    WEB_SESSION_ABSOLUTE_SECONDS);
+                HAL_INFO("server", "WebUI session created from %s\n", ip);
+                send_redirect(req->clntFd, 303, "/", cookie);
             }
         }
+        return;
+    }
+
+    if (EQUALS(req->uri, "/logout")) {
+        char token[WEB_SESSION_TOKEN_CHARS + 1];
+        if (!EQUALS(req->method, "POST")) {
+            send_http_error(req->clntFd, 405);
+            return;
+        }
+        if (cross_site_request()) {
+            send_http_error(req->clntFd, 403);
+            return;
+        }
+        if (request_session_token(token, sizeof(token)))
+            web_session_remove(token);
+        send_redirect(req->clntFd, 303, "/login",
+            WEB_SESSION_COOKIE_NAME "=; Path=/; HttpOnly; SameSite=Strict; "
+            "Max-Age=0");
+        return;
+    }
+
+    if (app_config.web_enable_auth) {
+        bool should_skip_auth = client_skip_auth(req->clntFd);
 
         if (!should_skip_auth) {
             char *auth = request_header("Authorization");
+            bool authenticated = credentials_valid(auth);
 
-            if (!credentials_valid(auth)) {
+            if (!authenticated && request_session_valid())
+                authenticated = true;
+
+            if (!authenticated) {
+                if (!auth && EQUALS(req->method, "GET") &&
+                    (EQUALS(req->uri, "/") || EQUALS(req->uri, "/index.htm") ||
+                     EQUALS(req->uri, "/index.html"))) {
+                    send_redirect(req->clntFd, 302, "/login", NULL);
+                    return;
+                }
                 respLen = sprintf(response,
                     "HTTP/1.1 401 Unauthorized\r\n"
                     "Content-Type: text/plain\r\n"
@@ -6840,13 +7245,24 @@ if (EQUALS(req->uri, "/api/storage")) {
         else
             storage_fs_errors_json(fsErrors, sizeof(fsErrors));
 
+        char totalJson[24], freeJson[24];
+        if (space) {
+            snprintf(totalJson, sizeof(totalJson), "%llu",
+                total / (1024 * 1024));
+            snprintf(freeJson, sizeof(freeJson), "%llu",
+                freeBytes / (1024 * 1024));
+        } else {
+            strcpy(totalJson, "null");
+            strcpy(freeJson, "null");
+        }
+
         respLen = sprintf(response,
             "HTTP/1.1 200 OK\r\n"
             "Content-Type: application/json;charset=UTF-8\r\n"
             "Connection: close\r\n"
             "\r\n"
             "{\"formatted\":%s,\"action\":\"%s\","
-            "\"sd_mounted\":%s,\"total_mb\":%llu,\"free_mb\":%llu,"
+            "\"sd_mounted\":%s,\"total_mb\":%s,\"free_mb\":%s,"
             "\"health\":\"%s\",\"probe\":\"%s\",\"fs_errors\":%s,"
             "\"path\":\"%s\",\"max_bytes\":%llu,\"min_free_mb\":%d,"
             "\"recording\":%s,\"blocked\":%s,\"reason\":\"%s\","
@@ -6854,9 +7270,7 @@ if (EQUALS(req->uri, "/api/storage")) {
             "\"format_supported\":%s,\"format_busy\":%s,"
             "\"format_token\":\"%s\"}",
             formatted ? "true" : "false", action,
-            mounted ? "true" : "false",
-            space ? total / (1024 * 1024) : 0,
-            space ? freeBytes / (1024 * 1024) : 0,
+            mounted ? "true" : "false", totalJson, freeJson,
             sd_health_name(health), probeText, fsErrors,
             app_config.record_path, app_config.record_max_bytes,
             app_config.record_min_free_mb,
@@ -6871,8 +7285,8 @@ if (EQUALS(req->uri, "/api/storage")) {
         return;
     }
 
-    /* OKO: change the WebUI credentials.  Basic auth has no session, so the
-     * browser picks up the new credentials on the next request. */
+    /* OKO: change the WebUI credentials.  Every cookie session is dropped so
+     * the browser signs in again; Basic clients use the new password next. */
     if (EQUALS(req->uri, "/api/web-auth")) {
         char user[64] = "", passOld[64] = "", passNew[64] = "";
 
@@ -6918,6 +7332,9 @@ if (EQUALS(req->uri, "/api/storage")) {
 
         snprintf(app_config.web_auth_user, sizeof(app_config.web_auth_user), "%s", user);
         snprintf(app_config.web_auth_pass, sizeof(app_config.web_auth_pass), "%s", passNew);
+        /* Every cookie session belongs to the old credentials, including the
+         * current one: the browser must sign in again. */
+        web_session_invalidate_all();
         if (app_config_save()) {
             reply_error(req->clntFd, "failed",
                 "the credentials were changed but could not be saved",
@@ -6930,8 +7347,8 @@ if (EQUALS(req->uri, "/api/storage")) {
             char body[256];
             escape_json(esc_user, app_config.web_auth_user, sizeof(esc_user));
             int len = snprintf(body, sizeof(body),
-                "{\"ok\":true,\"user\":\"%s\","
-                "\"note\":\"reload the page and sign in with the new credentials\"}",
+                "{\"ok\":true,\"user\":\"%s\",\"signed_out\":true,"
+                "\"note\":\"credentials changed; sign in again with the new password\"}",
                 esc_user);
             HAL_INFO("server", "WebUI credentials updated\n");
             reply_json(req->clntFd, body, len);
@@ -7821,6 +8238,7 @@ int server_start() {
         client_fds[i].type = -1;
     }
     pthread_mutex_init(&client_fds_mutex, NULL);
+    web_session_init();
 
     server_fd = socket(AF_INET, SOCK_STREAM, 0);
 

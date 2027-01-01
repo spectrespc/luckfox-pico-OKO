@@ -157,7 +157,7 @@ SoC, Uptime, IP, чипы возможностей и Refresh. Полей с `Ap
 | Export/import DB | **перенесено** как export/import YAML-конфигурации |
 | Reboot | **перенесено** — `/api/cmd?reboot` |
 | NTP | **перенесено** — `/api/time` + `ntp.c` |
-| JWT-логин, уровни доступа, пользователи | **backlog** — вне плана; сейчас Basic-auth |
+| JWT-логин, уровни доступа, пользователи | **частично** — cookie-сессии `/login`/`/logout` (2027-01-01); JWT, уровни доступа и пользователи — backlog |
 | Firmware upgrade через UI | **перенесено для контроллеров** — `/api/flash` (STM32/STM8), карточки Controller firmware и Firmware versions; полный `update.img` — backlog |
 | Factory reset | **backlog** — нет безопасного сброса без физической кнопки |
 | Планировщики (motion/intrusion/video-plan/screenshot) | **backlog** |
@@ -170,7 +170,7 @@ SoC, Uptime, IP, чипы возможностей и Refresh. Полей с `Ap
 
 ### 6. Backlog
 
-JWT и роли вместо Basic-auth, HTTPS, обновление прошивки из UI, factory reset,
+JWT, роли и пользователи (cookie-сессии уже есть), HTTPS, обновление прошивки из UI, factory reset,
 планировщики, поиск по архиву и фильтры, DDNS/PPPoE, privacy mask/ROI,
 двусторонний звук, ONVIF PTZ, файловый журнал событий, экспорт диагностики
 одним архивом.
@@ -195,9 +195,10 @@ JWT и роли вместо Basic-auth, HTTPS, обновление проши�
 
 ### 8. Ограничения
 
-- Basic-auth: нет выхода из сессии и HTTPS; пароль уходит с каждым запросом и
-  хранится в `divinus.yaml` открытым текстом (модель upstream). `/exit`
-  останавливает сервер — кнопки выхода нет.
+- Аутентификация: с 2027-01-01 WebUI входит через `/login` и cookie-сессию
+  `oko_session` (HttpOnly, SameSite=Strict, idle 12 ч, absolute 24 ч), выход —
+  `POST /logout`; HTTP Basic для API/RTSP/ONVIF сохранён. HTTPS нет, пароль
+  хранится в `divinus.yaml` открытым текстом (KI-029).
 - Пароли RTSP/ONVIF/WebUI не читаются через API: поля пустые, пустое значение
   не отправляется.
 - Wi-Fi: пароль станции хранится открытым текстом в env U-Boot и не
@@ -287,8 +288,10 @@ user management, firmware upgrade, factory reset, schedulers, archive type
 filters, DDNS/PPPoE, two-way audio, ONVIF PTZ and a file-backed event log
 are backlog; privacy mask/ROI and the WASM player do not apply to this image.
 
-Limitations: Basic-auth has no logout and no HTTPS (passwords travel with every
-request and are stored as plain text in `divinus.yaml`), RTSP/ONVIF/WebUI
+Limitations: since 2027-01-01 the WebUI uses `/login`, an in-memory
+`oko_session` cookie and `POST /logout` (HTTP Basic stays for API/RTSP/ONVIF);
+there is still no HTTPS and passwords are stored as plain text in
+`divinus.yaml` (KI-029), RTSP/ONVIF/WebUI
 passwords are never read back, the station PSK is stored in plain text in the
 U-Boot env and is not returned (`psk_set`), an empty passphrase field keeps the
 stored value, the hotspot passphrase is returned only by `/api/wifi/apinfo`,

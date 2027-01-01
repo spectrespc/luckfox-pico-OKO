@@ -8,7 +8,7 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 
 | Поле | Значение |
 |---|---|
-| Дата обновления | `2026-12-30` |
+| Дата обновления | `2027-01-01` |
 | Ответственный | `<ФИО>` |
 | Статус | активен |
 | Назначение | сборка прошивки и прошивка SPI NAND для отладки IPC |
@@ -97,6 +97,14 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 | Хост | `spectre` | sudo по паролю; в репозитории и скриптах не хранится |
 
 Перед выдачей стенда наружу вендорский пароль `luckfox` необходимо сменить.
+
+WebUI (divinus) входит через форму `/login` и in-memory cookie-сессию
+`oko_session` (HttpOnly, SameSite=Strict, idle 12 ч, максимум 24 ч, до 8
+сессий; рестарт приложения/`/api/cmd?restart`/смена пароля их сбрасывают),
+выход — `POST /logout`; API/RTSP/ONVIF по-прежнему принимают HTTP Basic.
+Сессии хранятся только в RAM, поэтому после перезагрузки DUT браузер просто
+просит войти заново; `ui_check.py` логинится формой, `api_check.py` проверяет
+cookie и Basic.
 
 ## 7. Прошивка SPI NAND
 
@@ -795,7 +803,8 @@ bench/run.sh ec_bus_soak.py --mode all --iterations 20
 # проверка потока (divinus должен быть остановлен): ожидается 30.0 fps
 v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=60 --stream-poll
 
-# WebUI и API после прошивки: 103 проверки API и headless-проверка разделов
+# WebUI и API после прошивки: 181 проверка API (включая cookie-вход /login,
+# /logout, 429 и attachment журнала) и headless-проверка разделов (вход формой)
 bench/run.sh api_check.py
 LD_LIBRARY_PATH=/tmp/kilo/libasound/usr/lib/x86_64-linux-gnu \
   output/bench/venv/bin/python bench/ui_check.py   # Playwright, см. VERIFIED_FUNCTIONS.md §3
