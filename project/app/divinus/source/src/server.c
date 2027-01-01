@@ -699,6 +699,15 @@ char any_http_audio(void) {
     return any;
 }
 
+char any_http_mp4(void) {
+    char any = 0;
+    pthread_mutex_lock(&client_fds_mutex);
+    for (unsigned int i = 0; i < HTTP_MAX_CLIENTS; ++i)
+        if (client_fds[i].sockFd >= 0 && client_fds[i].type == STREAM_MP4) { any = 1; break; }
+    pthread_mutex_unlock(&client_fds_mutex);
+    return any;
+}
+
 /* Feed one Annex B NAL to the fMP4 muxer.
  *
  * The vendor pack metadata exposes the whole HEVC access unit as one NAL
@@ -7175,9 +7184,14 @@ if (EQUALS(req->uri, "/api/storage")) {
                     timefmt[sizeof(timefmt) - 1] = '\0';
                 } else if (EQUALS(key, "ts")) {
                     /* OKO: epoch seconds do not fit in short; the old code
-                     * truncated them and set a random time. */
-                    long result = strtol(value, &remain, 10);
-                    if (remain == value || result < 1000000) continue;
+                     * truncated them and set a random time. Whole number only,
+                     * no overflow, and one that survives conversion to time_t
+                     * (32 bits on some targets) (`72ba36fc`). */
+                    errno = 0;
+                    long long result = strtoll(value, &remain, 10);
+                    if (remain == value || *remain || errno == ERANGE ||
+                        (time_t)result != result || result < 1000000)
+                        continue;
                     t.tv_sec = (time_t)result;
                     t.tv_nsec = 0;
                     clock_settime(CLOCK_REALTIME, &t);

@@ -97,9 +97,10 @@ AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка)
   `/oem/usr/bin` и `/oem/usr/share/divinus`), `tests/bmp_align_test.c`
   (хостовый тест выравнивания растра OSD, в сборку не входит),
   `tests/rk_rgn_pack_test.c` (хостовый тест упаковки `ARGB1555 → BGRA5551`,
-  в сборку не входит) и
+  в сборку не входит),
   `tests/yolo_postprocess_test.c` (хостовый тест декода/NMS, в сборку не
-  входит), `focus.c`/`focus.h` (тред AF-статистики), `focus_geom.*`,
+  входит), `tests/shine_slots_test.c` (хостовый тест длины MP3-кадров
+  `lib/shine`, в сборку не входит), `focus.c`/`focus.h` (тред AF-статистики), `focus_geom.*`,
   `focus_proto.*`, `focus_motor.*`, `focus_home.*` (фоновые job’ы
   прижатия к упору и обнуления позиции), `focus_af.*` (фоновый поиск
   автофокуса) и `focus_af_algo.*` (чистые решающие правила, общие с

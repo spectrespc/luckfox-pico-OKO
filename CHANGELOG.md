@@ -77,6 +77,25 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   sender reports keep their interval on interleaved tracks (`b6357a0b`),
   short-NAL guards and `memchr` in `nal_find_startcode` are added
   (`3c98c2cb`, `4ce22590`), and sysfs GPIO reads are fixed (`6d06dbe3`).
+- **divinus: follow-up исправления `OpenIPC/divinus` и строгий `/api/time?ts=`.**
+  `audioOn` выставляется до запуска аудио-потоков и откатывается при ошибке
+  `pthread_create`/`join` (`1bb2d6dd`); MP3 подаётся в MP4-муксер только при
+  активной записи или MP4-клиенте через `any_http_mp4()` (`98af42c6`); формула
+  `avg_slots_per_frame` считает без потери точности на 16/32 кГц (`bc74d623`)
+  и покрыта новым `tests/shine_slots_test.c`; `/api/time?ts=` принимает только
+  целое число без `ERANGE` и переполнения `time_t` (`72ba36fc`). В
+  `project/app/divinus/README.md` добавлены команды сборки/прогона новых
+  хостовых тестов, обновлены `research/openipc-upstream-audit` и этот файл.
+- **divinus: follow-up fixes from `OpenIPC/divinus` and strict `/api/time?ts=`.**
+  `audioOn` is set before the audio threads start and rolled back when
+  `pthread_create`/`join` fails (`1bb2d6dd`); MP3 is fed to the MP4 muxer only
+  while recording is active or an MP4 client is connected, via `any_http_mp4()`
+  (`98af42c6`); `avg_slots_per_frame` no longer loses precision at 16/32 kHz
+  (`bc74d623`) and is covered by the new `tests/shine_slots_test.c`;
+  `/api/time?ts=` accepts only a whole number without `ERANGE` or a `time_t`
+  overflow (`72ba36fc`). `project/app/divinus/README.md` gains build/run
+  commands for the new host tests; `research/openipc-upstream-audit` and this
+  file are updated.
 
 ### Добавлено
 

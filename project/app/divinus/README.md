@@ -42,6 +42,8 @@
 - `tests/onvif_action_test.c`, `tests/onvif_auth_test.c` — хостовые тесты
   разбора ONVIF action с namespace-prefix и WS-UsernameToken (PasswordText и
   PasswordDigest).
+- `tests/shine_slots_test.c` — хостовый тест длины MP3-кадров `lib/shine`
+  (`bc74d623`: совпадение с полем length в заголовке кадра на 16/32 кГц).
 - `source/src/analytics/` — OKO-модуль NPU-аналитики (`yolo.c`,
   `yolo_postprocess.c`, `models.c`).
 - `source/` — вендорские исходники без `.git`; `build.sh` и `remote.sh` upstream не
@@ -528,6 +530,48 @@ FAT32 microSD.
 `fast_resume=aiq` (парковка AIQ + drain VI) остаётся экспериментальным и на
 текущем media даёт `mipi-csi2-hw ERR` (KI-072).
 
+## Хостовые тесты
+
+Команды сборки и прогона новых тестов (из корня репозитория; бинарники во
+`/tmp`, в сборку пакета не входят). Тесты ONVIF собираются из
+`source/src`, потому что `onvif.c` использует `.incbin "res/..."`:
+
+```sh
+gcc -std=gnu99 -Wall -Wextra -O2 \
+    -Iproject/app/divinus/source/src \
+    project/app/divinus/tests/unescape_uri_test.c \
+    project/app/divinus/source/src/hal/tools.c \
+    -o /tmp/unescape_uri_test && /tmp/unescape_uri_test
+gcc -std=gnu99 -Wall -Wextra -O2 \
+    -Iproject/app/divinus/source/src \
+    project/app/divinus/tests/base64_test.c \
+    project/app/divinus/source/src/hal/tools.c \
+    -o /tmp/base64_test && /tmp/base64_test
+gcc -std=gnu99 -Wall -Wextra -Wno-parentheses \
+    -fsanitize=address -fno-omit-frame-pointer \
+    -Iproject/app/divinus/source/src \
+    project/app/divinus/tests/osd_expand_test.c \
+    project/app/divinus/source/src/region.c \
+    project/app/divinus/source/src/lib/spng.c \
+    project/app/divinus/source/src/lib/miniz/miniz.c \
+    project/app/divinus/source/src/lib/miniz/miniz_tinfl.c \
+    project/app/divinus/source/src/lib/miniz/miniz_tdef.c \
+    -o /tmp/osd_expand_test -lm -lpthread && /tmp/osd_expand_test
+(cd project/app/divinus/source/src &&
+ gcc -std=gnu99 -Wall -Wextra -Wno-parentheses -I. \
+     ../../tests/onvif_action_test.c onvif.c hal/tools.c \
+     -lpthread -o /tmp/onvif_action_test) && /tmp/onvif_action_test
+(cd project/app/divinus/source/src &&
+ gcc -std=gnu99 -Wall -Wextra -Wno-parentheses -I. \
+     ../../tests/onvif_auth_test.c onvif.c hal/tools.c \
+     -lpthread -o /tmp/onvif_auth_test) && /tmp/onvif_auth_test
+gcc -std=gnu99 -Wall -Wextra -Wno-parentheses \
+    -Iproject/app/divinus/source/src \
+    project/app/divinus/tests/shine_slots_test.c \
+    project/app/divinus/source/src/lib/shine/[a-z]*.c \
+    -lm -o /tmp/shine_slots_test && /tmp/shine_slots_test
+```
+
 ## Портированные исправления upstream (2026-12-31)
 
 Точечно, без обновления `DIVINUS_REV` и без wholesale-переноса форка, портированы
@@ -550,6 +594,17 @@ FAT32 microSD.
   `8b3f992e`, `4511067b`), интервал RTCP на interleaved-треках (`b6357a0b`),
   guards коротких NAL и `memchr` (`3c98c2cb`, `4ce22590`), чтение sysfs GPIO
   (`6d06dbe3`).
+
+Дополнение 2027-01-01 (follow-up из того же аудита):
+
+- `1bb2d6dd`: `audioOn = 1` выставляется до запуска аудио-потоков, при ошибке
+  `pthread_create`/`join` флаг откатывается, чтобы потоки не выходили сразу;
+- `98af42c6`: `mp4_ingest_audio()` вызывается только при активной записи или
+  MP4-клиенте (`any_http_mp4()`), иначе буфер MP4 рос без читателя;
+- `bc74d623`: точная формула `avg_slots_per_frame` (сначала умножение, потом
+  деление) и тест `tests/shine_slots_test.c`;
+- `72ba36fc`: `/api/time?ts=` принимает только целое число без `ERANGE` и
+  переполнения `time_t` (плюс локальный порог `1000000`).
 
 Проверка: кросс-сборка `project/app/divinus` и хостовые тесты из списка выше.
 
@@ -596,7 +651,8 @@ FAT32 microSD.
 5. Перед коммитом пересобрать (`./build.sh` на хосте) и проверить наличие
    `output/out/oem/usr/bin/divinus` — цикл сборки приложений не прерывается на ошибке
    отдельного пакета. После применения HAL-патча прогнать хостовые тесты и
-   дождаться `ok 660x46 rows placed at stride 672` и `ok rk_rgn_pack`:
+   дождаться `ok 660x46 rows placed at stride 672` и `ok rk_rgn_pack`
+   (команды остальных хостовых тестов — в разделе «Хостовые тесты»):
    ```sh
    gcc -std=c99 -Wall -Wextra -O2 -Iproject/app/divinus/source/src/hal/plus \
        project/app/divinus/source/src/hal/plus/rk_rgn_pack.c \

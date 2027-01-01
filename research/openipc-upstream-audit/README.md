@@ -21,6 +21,15 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
 Портирование сделано точечными патчами со ссылками на upstream SHA, без
 обновления `DIVINUS_REV` на `72ba36fc` и без wholesale-переноса форка.
 
+Повторная проверка 2027-01-01: `OpenIPC/divinus` `master` по-прежнему
+`72ba36fc`; найдены четыре не перенесённых на тот момент исправления
+(`1bb2d6dd`, `98af42c6`, `bc74d623`, `72ba36fc`) — они портированы (см.
+«Дополнено 2027-01-01» ниже). Утверждение прежней версии этого файла о том,
+что `72ba36fc` уже есть в локальном коде, было неточным. `OpenIPC/linux`
+`rockchip-rv1106` остался на `8170cfab`, `LuckfoxTECH/luckfox-pico` — на
+`9765a709`, а `OpenIPC/majestic-webui` `master` ушёл на два коммита
+(`60679dc5`, `3d4324f7`).
+
 ## Выводы для OKO
 
 **Переносимо и уже перенесено (P0 — безопасность/корректность):**
@@ -58,10 +67,24 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   (`b6357a0b`), guards коротких NAL и `memchr` в `nal_find_startcode`
   (`3c98c2cb`, `4ce22590`), чтение sysfs GPIO (`6d06dbe3`).
 
+**Дополнено 2027-01-01 (follow-up аудита, перенесено):**
+
+- Аудио: `audioOn = 1` до запуска потоков и откат при ошибке
+  `pthread_create`/`join` (`1bb2d6dd`); подача MP3 в MP4-муксер только при
+  активной записи или MP4-клиенте через `any_http_mp4()` (`98af42c6`);
+  точная формула `avg_slots_per_frame` (`bc74d623`) и хостовый тест
+  `tests/shine_slots_test.c`.
+- `/api/time?ts=`: `strtoll`, обязательный конец строки, `ERANGE` и
+  проверка `(time_t)result == result` (`72ba36fc`); локальный порог
+  `1000000` сохранён. Прежняя запись «уже есть» была ошибкой: локальный
+  код проверял только `remain == value || result < 1000000`.
+- README `project/app/divinus` получил команды сборки/прогона новых тестов.
+
 **Уже есть / не применимо:**
 
-- `/api/time?ts=`, таймзона и пустой `text=` OSD — локальные OKO-фиксы уже
-  строже upstream (`59ba45f7`, `72ba36fc`, `7842fd86`, PR #109).
+- Таймзона и пустой `text=` OSD — локальные OKO-фиксы
+  (`7842fd86`, PR #109); `/api/time?ts=` был исправлен локально
+  (`59ba45f7`), но его `72ba36fc`-часть портирована только 2027-01-01.
 - `mmap` 32-bit offset (`a903df91`) — не переносить вслепую: у нас свой
   `compat.c` под uClibc hard-float.
 - `OpenIPC/linux` `rockchip-rv1106`: почти всё — OpenIPC-специфика (split NOR,
@@ -99,7 +122,8 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   `getifaddrs`/`/proc/stat`/`strftime`.
 - `project/app/divinus/source/src/server.c` — `cross_site_request()`,
   `memset(http_headers, ...)`, 400 на ONVIF без action, qfactor 1–99,
-  `gotSlice` для MP4.
+  `gotSlice` для MP4, `any_http_mp4()`, строгий разбор `/api/time?ts=`
+  (`72ba36fc`).
 - `project/app/divinus/source/src/rtsp/rtsp.c`,
   `project/app/divinus/source/src/rtsp/rtp.c`,
   `project/app/divinus/source/src/rtsp/rtsp.h` — hardening, parameter methods,
@@ -107,9 +131,13 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
 - `project/app/divinus/source/src/network.c`, `network.h` — `netinfoLock`,
   `network_refresh()`, `network_address()`, mDNS только с адресом.
 - `project/app/divinus/source/src/media.c`, `record.c`, `hal/gpio.c` — MJPEG
-  qual, parameter-set-only fragment, sysfs read.
+  qual, parameter-set-only fragment, sysfs read, `audioOn` до старта потоков
+  (`1bb2d6dd`), условный `mp4_ingest_audio()` (`98af42c6`).
+- `project/app/divinus/source/src/lib/shine/layer3.c` — точный
+  `avg_slots_per_frame` (`bc74d623`).
 - `project/app/divinus/tests/{unescape_uri,base64,osd_expand,onvif_action,onvif_auth}_test.c`
-  — новые хостовые тесты.
+  — новые хостовые тесты; `tests/shine_slots_test.c` — тест длины
+  MP3-кадров.
 
 ## Ссылки
 
@@ -117,7 +145,7 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   `8f38beed`, `8e3875ac`, `771a0341`, `c71398a1`, `52bd1934`, `2f5657fe`,
   `1fb80099`, `d0e0c287`, `218c3d1c`, `6ed34325`, `cd1e59c1`, `7f018a90`,
   `f7a41c54`, `8b3f992e`, `4511067b`, `b6357a0b`, `3c98c2cb`, `4ce22590`,
-  `6d06dbe3`.
+  `6d06dbe3`, `1bb2d6dd`, `98af42c6`, `bc74d623`, `72ba36fc`.
 - `https://github.com/OpenIPC/linux` (`rockchip-rv1106`) — `51b339a2`,
   `e04a475e`, `8170cfab`.
 - `https://github.com/OpenIPC/majestic-webui` — идеи WebUI/памяти.
