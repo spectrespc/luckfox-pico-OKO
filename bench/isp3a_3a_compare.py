@@ -87,46 +87,23 @@ def ap_phase(t, samples, interval):
 
 
 def ring_fast(t, n=32):
-    """Block-read the last n 52-byte MCU ring entries via /dev/mem + od."""
-    cmd = (
-        "A=0x1660000; H=$(devmem $((A+4)) 32); T=$(devmem $((A+8)) 32); "
-        "E=$(devmem $((A+12)) 32); S=$(( (H - %d + E) %% E )); "
-        "O=$((A+32+S*52)); dd if=/dev/mem bs=1 skip=$O "
-        "count=$((%d*52)) 2>/dev/null | od -An -tx4 -v"
-    ) % (n, n)
-    out = core.run_once(t, cmd, timeout=30.0)
-    words = []
-    for line in out.splitlines():
-        for item in line.split():
-            try:
-                words.append(int(item, 16))
-            except ValueError:
-                pass
-    entries = []
-    for i in range(n):
-        w = words[i * 13:(i + 1) * 13]
-        if len(w) < 13:
-            break
-        entries.append({
-            "seq": w[0], "tick": w[1], "state": w[2], "ris": w[3],
-            "ae_mean": w[4], "awb_sum": w[5], "lodif": w[6],
-            "hidif": w[7], "motion": w[10], "streak": w[11],
-        })
-    return entries
-
+    """Read the last n MCU ring entries via devmem (dd /dev/mem is blocked
+    by strict devmem on the current kernel)."""
+    ring = core.read_mcu_ring(t, last=n)
+    return sorted(ring.get("entries") or [], key=lambda e: e.get("seq", 0))
 
 def mcu_phase(t):
     # Run the MCU read-only loop while the AP stays awake: write ENTER to the
     # A2B mailbox directly (no suspend), read the POLL_POST snapshots, EXIT.
     cmd = (
         "devmem 0xff5c0008 32 0x12345610; devmem 0xff5c000c 32 0; "
-        "sleep 2; devmem 0xff5c0008 32 0x12345611; devmem 0xff5c000c 32 0"
+        "sleep 1; devmem 0xff5c0008 32 0x12345611; devmem 0xff5c000c 32 0"
     )
     try:
         core.run_once(t, cmd, timeout=12.0)
     except Exception:  # noqa: BLE001
         pass
-    entries = [e for e in ring_fast(t, 16) if e.get("state") == 9]
+    entries = [e for e in ring_fast(t, 80) if e.get("state") == 9]
     rows = [
         {
             "ris": e.get("ris"),

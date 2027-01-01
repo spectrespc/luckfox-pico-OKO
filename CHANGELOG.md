@@ -25,6 +25,9 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 ## [Не выпущено]
 
 ### Добавлено
+- **`bench/isp3a_alwayson_cycle.py`, `isp3a_man_cycle.py`, `isp3a_man_motion_cycle.py`:** no-motion/искусственные и ручные alwayson-циклы с быстрым чтением MCU ring, таймингами API/JPEG/RTSP/SD, INA CH3 и RTC fallback; описание в `bench/README.md`.
+- **`bench/isp3a_alwayson_cycle.py`, `isp3a_man_cycle.py`, `isp3a_man_motion_cycle.py`:** no-motion/artificial and manual alwayson cycles with a fast MCU-ring read, API/JPEG/RTSP/SD timings, INA CH3 and RTC fallback; documented in `bench/README.md`.
+
 - **`bench/isp3a_motion_budget.py`: real-motion/power/service budget.**
   Ставит продуктовый сон, включает INA3221 CH3, ждёт MCU wake, снимает
   API/JPEG/RTSP/первый SD и power-фазы; `--aov proxy|alwayson`,
@@ -686,6 +689,12 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
   predicate and the SD gate. Bench 2026-11-26 (NAND #38, `aov_mcu=0`, 15 s):
   9 cycles, a 15.07 s sleep, STM8/`i2c3m1` alive and the recording decodes;
   `usb_on_motion=1` gives a 0.20–0.21 s resume path.
+
+
+### Исправлено
+- **Research alwayson (ветка `research/aov-isp3a-keepmedia`):** скан всех новых записей DDR-кольца вместо последней (гонка `state=2`), `no-map` для `oko_isp3a_log`, постоянный маппинг кольца, RTC alarm hwirq 130 + level-конфигурация; проверены mode5 10/10, mode1 5/5, RTC-only 3/3, quiet 10/10 и тайминги API 0.35/JPEG 0.42/RTSP 0.42/SD 2.25 с. Добавлены KI-090 (MMC runtime resume на alwayson) и KI-091 (real motion/multi-scene blocked), R15 в `research/rv1106-aov/README.md`.
+- **Research alwayson (`research/aov-isp3a-keepmedia`):** scan every new DDR-ring entry instead of only the latest (`state=2` race), `no-map` for `oko_isp3a_log`, a persistent ring mapping, RTC alarm hwirq 130 + level configuration; mode5 10/10, mode1 5/5, RTC-only 3/3, quiet 10/10 and timings API 0.35/JPEG 0.42/RTSP 0.42/SD 2.25 s were verified. Added KI-090 (alwayson MMC runtime resume), KI-091 (real motion/multi-scene blocked) and R15 in `research/rv1106-aov/README.md`.
+
 
 ### Изменено
 

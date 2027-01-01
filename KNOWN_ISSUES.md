@@ -1,6 +1,6 @@
 # Известные ошибки и ограничения OKO
 
-Обновлено: `2026-12-12`. В файле — открытые проблемы, подтверждённые
+Обновлено: `2026-12-31`. В файле — открытые проблемы, подтверждённые
 ограничения и архив закрытых записей (§Архив). Проверенные функции и доказательства — в `VERIFIED_FUNCTIONS.md`,
 состав и статус функционала — в `FEATURES_VERIFIED.md` / `FEATURES_UNVERIFIED.md`,
 процедуры стенда — в `TESTBENCH.md`.
@@ -1296,6 +1296,33 @@
   Статус: **карта восстановлена, handler исправлен** (2026-11-24); падения —
   отдельная задача.
 
+- **KI-090. Alwayson + SDMMC: `mmc1: error -110 doing runtime resume` после серии циклов.**
+  На research alwayson (divinus-driven) с подключённой microSD после серии
+  циклов с записью (10/10 чистых, затем следующий батч) появляются
+  `dwmmc_rockchip ffaa0000.mmc: DTO timeout when already completed`,
+  `mmc1: error -110 doing runtime resume`, далее `mmc1: Timeout sending
+  command` / `mmcblk1: pre recovery failed!` и I/O-ошибки; power-cycle
+  восстанавливает карту. `sd_off=true`: 3/3 цикла без DTO/pre recovery
+  (только FAT-dirty предупреждение из истории карты, см. KI-089). Main
+  PMU-ом путь: 20/20 циклов записи без MMC-ошибок (этап 1).
+  Статус: **ограничение research alwayson, обход `sd_off=true`/без записи;
+  часовой soak и вторая microSD остаются blocked**.
+
+- **KI-091. Research MCU real motion и 3A multi-scene заблокированы внешними условиями.**
+  Исправления ядра 2026-12-31 (гонка `state=2` в DDR-кольце, `no-map`
+  для кольца, RTC hwirq 130 + level, постоянный маппинг) сделали alwayson
+  handshake рабочим: mode 5 — 10/10, mode 1 — 5/5, RTC-only — 3/3,
+  quiet 10/10 циклов и тайминги API 0.35/JPEG 0.42/RTSP 0.42/первый SD
+  2.25 с. Однако реальный BAY3D motion от изменения сцены не подтверждён:
+  жеста перед камерой нет (mode 1/5 — искусственный wake; скрипт
+  `bench/isp3a_man_motion_cycle.py` готов к будущему жесту). Статичная 3A
+  совпала (AE 1.000, BAY3D lo 1.014/hi 0.999), но multi-scene заблокирован:
+  `/api/night` отдаёт `irled_pin=999`, `ircut_pin1/2=999` — управляемого
+  света/ИК нет. Дополнительно: MCU кэширует строку `wakeup_param`, поэтому
+  смена `meta.ae_wakeup_mode` без power-cycle MCU не наблюдается
+  (bench-замечание; divinus в продукте её не меняет).
+  Статус: **blocked/external** (real motion, multi-scene).
+
 ### Архив закрытых записей
 
 Компактный список закрытых проблем; действующие остатки указаны в строке
@@ -1504,7 +1531,7 @@
 
 ## English
 
-Updated: `2026-11-24`. This file lists open problems, confirmed limitations and
+Updated: `2026-12-31`. This file lists open problems, confirmed limitations and
 an archive of closed entries (§Archive).
 Verified functions are in `VERIFIED_FUNCTIONS.md`, feature status in
 `FEATURES_VERIFIED.md` / `FEATURES_UNVERIFIED.md`, bench procedures in
@@ -3000,6 +3027,34 @@ DDR re-init.
   automount. A one-hour soak and a second card are still pending.
   Status: **card recovered, handler fixed** (2026-11-24); the crashes are a
   separate task.
+
+- **KI-090. Alwayson + SDMMC: `mmc1: error -110 doing runtime resume` after a cycle series.**
+  On the research alwayson (divinus-driven) path with the microSD mounted,
+  after a series of recording cycles (10/10 clean, then the next batch)
+  the log shows `dwmmc_rockchip ffaa0000.mmc: DTO timeout when already
+  completed`, `mmc1: error -110 doing runtime resume`, then `mmc1: Timeout
+  sending command` / `mmcblk1: pre recovery failed!` and I/O errors; a
+  power cycle recovers the card. `sd_off=true`: 3/3 cycles without DTO/pre
+  recovery (only the FAT-dirty warning inherited from the card history, see
+  KI-089). The main PMU path: 20/20 recording cycles with no MMC errors
+  (stage 1). Status: **research alwayson limitation, workaround
+  `sd_off=true`/no recording; the one-hour soak and the second microSD stay
+  blocked**.
+
+- **KI-091. Research MCU real motion and 3A multi-scene are blocked by external conditions.**
+  Kernel fixes of 2026-12-31 (state=2 DDR-ring race, ring `no-map`, RTC
+  hwirq 130 + level, persistent mapping) make the alwayson handshake work:
+  mode 5 — 10/10, mode 1 — 5/5, RTC-only — 3/3, quiet 10/10 cycles and
+  service timings API 0.35/JPEG 0.42/RTSP 0.42/first SD 2.25 s. However real
+  BAY3D motion from a scene change is not confirmed: there is no gesture in
+  front of the camera (mode 1/5 are artificial wakes; the procedure
+  `bench/isp3a_man_motion_cycle.py` is ready for a future gesture). Static
+  3A matched (AE 1.000, BAY3D lo 1.014/hi 0.999), but multi-scene is blocked:
+  `/api/night` reports `irled_pin=999`, `ircut_pin1/2=999` — no controllable
+  light/IR. Note: the MCU caches the `wakeup_param` line, so changing
+  `meta.ae_wakeup_mode` without an MCU power cycle is not observed (bench
+  note; product divinus never changes it). Status: **blocked/external**
+  (real motion, multi-scene).
 
 ### Closed entries archive
 

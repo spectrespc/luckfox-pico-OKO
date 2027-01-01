@@ -1690,3 +1690,43 @@ SFC/UBI (KI-071/KI-085), перенос в продуктовую ветку.
   proxy/alwayson meta; цифры выше — AP-путь по PMU, не detection.
 - **Вывод:** xHCI/USB — обязательный элемент wake-пути; без `usb_on_motion`
   любой «сон» на этой плате абортится, а синхронный bind добавляет ~20 с.
+
+
+## R15: alwayson handshake, RTC IRQ и no-motion матрица (2026-12-31)
+
+- **Причины «alwayson выходит через ~7 с» / `state=5`:** H2-ядро проверяло в
+  DDR-кольце только последнюю запись `state=2`; пачка ENTER/PRE/POST/POLL
+  обгоняла чтение, `-ao-stale-` возвращал `EAGAIN`, а WFI фактически не
+  работал. `ioremap(0x01660000)` возвращал `NULL`, потому что область лежала
+  в linear map. RTC alarm использовал hwirq 98 вместо 130 (`GIC_SPI 98 + 32`)
+  и без level-конфигурации.
+- **Исправления (коммит `87fbcdcba`):**
+  - снимок head кольца до ENTER и скан всех новых записей (а не последней),
+    resync при переинициализации кольца и ограничение скана 1024 записями;
+  - постоянный маппинг кольца, `no-map` для `oko_isp3a_log` (`log@1660000`)
+    в AOV DTS;
+  - RTC alarm hwirq 130 + `gic_irq_set_level()`.
+- **Проверено без движения в кадре (remote, 2026-12-31):**
+  - `mode=5` (искусственный AP_RESUME через 10 с): 10/10 циклов, сон
+    10.04–10.05 с, ring `state=2` + ~199 poll + `state=4 motion=1`,
+    `aov_state=alwayson_motion`, `xHC error=0`;
+  - `mode=1` (после power-cycle): 5/5, сон 0.02–0.04 с, `state=4 motion=1`;
+  - RTC-only (meta=0, `wakealarm=+20`): 3/3, сон 18.2–19.1 с,
+    `aov_state=alwayson_heartbeat`, ring `state=2` + ~199 poll + `state=5`,
+    `state=4`/`motion` = 0;
+  - divinus-driven alwayson: квартет 10/10 циклов
+    (`output/bench/isp3a/20261231-235030-alwayson-b1-10a`), один цикл
+    heartbeat 12 с/`wake_check=30`: сон 11.73 с, API 0.348 с, JPEG 0.423 с,
+    RTSP 0.424 с, первый SD-сегмент 2.25 с от resume, 534 poll, `xHC=0`;
+  - proxy no-motion: сон 60.10 с, ring только `state=1` (read-only MCU не
+    получает `ALWAYSON_ENTER` в proxy), API/JPEG/RTSP 0.40/0.80/1.12 с;
+  - статичная 3A: `ae_mean` отношение 1.000, BAY3D lo 1.014 / hi 0.999
+    (`20270101-112352-3a`).
+- **Ограничения/дефекты:** на всегда-включённом пути после серии циклов
+  SDMMC runtime resume падает (`DTO timeout` → `mmc1 error -110` →
+  `pre recovery failed`/I/O error) — см. KI-090; `sd_off=true` 3/3 цикла без
+  DTO, main PMU-путь 20/20 чист. Real MCU motion от сцены и multi-scene
+  3A остаются заблокированными внешними условиями (нет жеста, нет
+  управляемого света/ИК: `/api/night` отдаёт `irled_pin=999`,
+  `ircut_pin=999`); см. KI-091. Remote-процедура на будущий жест —
+  `bench/isp3a_man_motion_cycle.py`.
