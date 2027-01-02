@@ -83,6 +83,22 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Исправлено
 
+- **VPN: импорт профиля текстом через форму снова сохраняет переводы строк.**
+  `POST /api/vpn/import` с `application/x-www-form-urlencoded` терял `%0A`:
+  общий `unescape_uri()` выбрасывает управляющие символы (защита от
+  YAML-инъекций), из-за чего строки склеивались в `unknown section`, а
+  негативные проверки хуков и full-tunnel в `vpn_check.py` падали. Для поля
+  `text` добавлен `form_decode_multiline()`: сохраняет CR/LF/TAB, остальные
+  управляющие символы по-прежнему отбрасываются; multipart-импорт не затронут.
+  На стенде `vpn_check.py --type wg` и `--type awg` — 19/19.
+- **VPN: form-encoded text import keeps newlines again.** The
+  `POST /api/vpn/import` `application/x-www-form-urlencoded` path dropped
+  `%0A` because the shared `unescape_uri()` discards control characters (the
+  YAML-injection guard), joining lines into `unknown section` and failing the
+  hook and full-tunnel negative checks in `vpn_check.py`. The `text` field now
+  uses `form_decode_multiline()`: CR/LF/TAB are kept while all other control
+  characters are still dropped; multipart import is unchanged. On the bench
+  `vpn_check.py --type wg` and `--type awg` pass 19/19.
 - **Хвосты итерации WebUI/API.** `/api/storage` отдаёт `total_mb`/`free_mb`
   как `null` при нездоровой карте или недоступном объёме (как `/api/status`);
   кнопка «Скачать» в «Системном журнале» переведена на attachment
@@ -199,6 +215,30 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Добавлено
 
+- **Системный журнал: постоянные syslog-файлы как источники (идея
+  `OpenIPC/majestic-webui` `60679dc5`).** `source/src/log_file.c/.h` хранит
+  фиксированный whitelist `messages`/`messages.1…4`, ограничивает `lines`
+  в 1…10000 (по умолчанию 2000) и находит диапазон последних строк без
+  чтения всего файла. `GET /api/log` получил `list=1` (JSON `sources` только
+  для существующих файлов), `file=<имя>` (путь никогда не принимается),
+  `lines=<N>` и `download=1`; `Cache-Control: no-store`, запись не ведётся.
+  В WebUI карточка «Системный журнал» получила селектор источника: `messages`
+  опрашивается как раньше, ротации читаются только по выбору/Refresh, кнопка
+  Download для снимка ведёт на `/api/log?file=...&download=1`. Добавлен
+  хостовый тест `tests/log_file_test.c`, обновлены `endpoints.md`, README и
+  `research/openipc-upstream-audit`.
+- **System log: persistent syslog files as sources (idea from
+  `OpenIPC/majestic-webui` `60679dc5`).** `source/src/log_file.c/.h` holds the
+  fixed `messages`/`messages.1…4` whitelist, clamps `lines` to 1…10000
+  (default 2000) and locates the tail byte range without reading the whole
+  file. `GET /api/log` gained `list=1` (JSON `sources` for existing files
+  only), `file=<name>` (a path is never accepted), `lines=<N>` and
+  `download=1`; the response is `Cache-Control: no-store` and nothing is
+  written. The WebUI System log card gained a source selector: `messages` is
+  polled as before, rotated files are read only on selection/Refresh, and the
+  Download button points to `/api/log?file=...&download=1` for a snapshot.
+  Added host test `tests/log_file_test.c`; updated `endpoints.md`, README and
+  `research/openipc-upstream-audit`.
 - **Тесты cookie-сессий.** Хостовый `project/app/divinus/tests/web_session_test.c`
   (создание/поиск, idle/absolute, вытеснение, logout, `invalidate_all`,
   ошибка `/dev/urandom`); `bench/api_check.py` проверяет `/login`/`/logout`,
@@ -741,6 +781,109 @@ V1.4. История V1.0–V1.4 в этот файл не переноситс�
 
 ### Изменено
 
+- **Buildroot обновлён до patch-релиза 2026.08.3.** Tarball
+  `sysdrv/tools/board/buildroot/buildroot-2026.08.1.tar.gz` заменён на
+  `buildroot-2026.08.3.tar.gz` (sha256
+  `a6f6dc11f083d32f1ebf9cbf9c1551c77b3abe7b846e2c41dc7a5b700bf1ec26` в
+  `make_tarball.sh`), обновлены `BUILDROOT_VER ?= buildroot-2026.08.3` в
+  `sysdrv/Makefile`, `BUILDROOT_PATH` в `project/build.sh`, пути в
+  `STRUCTURE.md`/`INIT_ORDER.md`, `research/buildroot-2026-08/{README.md,
+  inventory.md}` и `research/README.md`. Ветка обновляет Python 3.14.10,
+  GnuTLS 3.8.14, libcurl 8.23.0, rsync 3.5.2, iperf3 3.22, htop 3.5.3,
+  expat 2.11.0, OpenSSL 3.5.10; патч
+  `patches-2026.08/gnutls/0001-build-do-not-build-gnulib-self-tests.patch`
+  пересобран под 3.8.14 (`if ENABLE_TESTS`). `make buildroot_create -C
+  sysdrv`, `./build.sh rootfs` и `./build.sh sysdrv` проходят; `rootfs.tar` —
+  62 627 840 Б, ABI `libssl.so.3`/`libpython3.14.so` сохранён. Новый rootfs
+  загружен по NFS (`Buildroot 2026.08.3`) и прошит в SPI NAND
+  (`tftp_flash.py`): `/etc/os-release` — 2026.08.3, `cat /proc/cmdline` —
+  `root=ubi0:rootfs`, `divinus` и `/api/status` работают.
+- **Buildroot updated to patch release 2026.08.3.** The
+  `sysdrv/tools/board/buildroot/buildroot-2026.08.1.tar.gz` tarball is
+  replaced with `buildroot-2026.08.3.tar.gz` (sha256
+  `a6f6dc11f083d32f1ebf9cbf9c1551c77b3abe7b846e2c41dc7a5b700bf1ec26` in
+  `make_tarball.sh`); updated `BUILDROOT_VER ?= buildroot-2026.08.3` in
+  `sysdrv/Makefile`, `BUILDROOT_PATH` in `project/build.sh`, paths in
+  `STRUCTURE.md`/`INIT_ORDER.md`, `research/buildroot-2026-08/{README.md,
+  inventory.md}` and `research/README.md`. The branch bumps Python 3.14.10,
+  GnuTLS 3.8.14, libcurl 8.23.0, rsync 3.5.2, iperf3 3.22, htop 3.5.3, expat
+  2.11.0, OpenSSL 3.5.10; the
+  `patches-2026.08/gnutls/0001-build-do-not-build-gnulib-self-tests.patch` is
+  refreshed for 3.8.14 (`if ENABLE_TESTS`). `make buildroot_create -C sysdrv`,
+  `./build.sh rootfs` and `./build.sh sysdrv` pass; `rootfs.tar` is
+  62,627,840 bytes, ABI `libssl.so.3`/`libpython3.14.so` preserved. The new
+  rootfs was booted over NFS (`Buildroot 2026.08.3`) and flashed to SPI NAND
+  (`tftp_flash.py`): `/etc/os-release` is 2026.08.3, `/proc/cmdline` has
+  `root=ubi0:rootfs`, and `divinus`/`/api/status` run.
+- **`wireguard-tools` (`wg`) обновлён до `v1.0.20260223`.** Каталог
+  `project/app/vpn-tools/vendor/wireguard-tools-1.0.20260223/` — чистый слепок
+  `src/` тега (COPYING сохранён, без `.git`); обновлены `WG_SRC`/`info` в
+  `project/app/vpn-tools/Makefile`, `project/app/vpn-tools/README.md`,
+  `STRUCTURE.md`. `make -C project/app/vpn-tools` собирает ARM/uClibc `wg`;
+  на стенде `wg --version` = `v1.0.20260223`, `bench/run.sh vpn_check.py
+  --type wg` — 19/19 (loopback-пир).
+- **`wireguard-tools` (`wg`) updated to `v1.0.20260223`.** The
+  `project/app/vpn-tools/vendor/wireguard-tools-1.0.20260223/` directory is a
+  pristine `src/` snapshot of the tag (COPYING kept, no `.git`); updated
+  `WG_SRC`/`info` in `project/app/vpn-tools/Makefile`,
+  `project/app/vpn-tools/README.md`, `STRUCTURE.md`. `make -C
+  project/app/vpn-tools` builds ARM/uClibc `wg`; on the bench `wg --version` is
+  `v1.0.20260223` and `bench/run.sh vpn_check.py --type wg` passes 19/19
+  (loopback peer).
+- **Модуль `amneziawg` обновлён до `v3.1.20261113-02`.** Слепок
+  `sysdrv/drv_ko/amneziawg/src/` заменён без правок (изменились
+  `compat/compat.h`, `junk.c`, `version.h`), `AMNEZIAWG_VERSION` и
+  документация обновлены. Модуль собран под Linux 5.10.160 (`vermagic`
+  совпадает), на стенде загружен (`/sys/module/amneziawg/version` =
+  `3.1.20261113-02`), `vpn_check.py --type awg` с `awg v3.1.20260812` — 19/19;
+  откат на `v3.1.20260906` не потребовался.
+- **`amneziawg` kernel module updated to `v3.1.20261113-02`.** The
+  `sysdrv/drv_ko/amneziawg/src/` snapshot is replaced unmodified
+  (`compat/compat.h`, `junk.c`, `version.h` changed), `AMNEZIAWG_VERSION` and
+  docs updated. The module builds for Linux 5.10.160 (matching `vermagic`),
+  loads on the bench (`/sys/module/amneziawg/version` = `3.1.20261113-02`) and
+  `vpn_check.py --type awg` with `awg v3.1.20260812` passes 19/19; rollback to
+  `v3.1.20260906` was not needed.
+- **Стендовые сервисы: MediaMTX `1.23.0-ffmpeg` и Mosquitto `2.0.23`.**
+  Подняты закреплённые теги в `services/stream/docker-compose.yml`,
+  `services/mqtt/docker-compose.yml`, обновлены `services/README.md`,
+  `STRUCTURE.md`, `TESTBENCH.md`, `FEATURES_VERIFIED.md`. В
+  `services/stream/mediamtx.yml` `source` стал `udp+rtp://0.0.0.0:5600`:
+  MediaMTX 1.23 больше не принимает пустой hostname. На стенде
+  `bench/run.sh stream_check.py` — поток `ready`, 29.49 fps из 30 (1.7 %);
+  `bench/run.sh mqtt_check.py` — 17/0.
+- **Bench services: MediaMTX `1.23.0-ffmpeg` and Mosquitto `2.0.23`.**
+  Pinned tags raised in `services/stream/docker-compose.yml`,
+  `services/mqtt/docker-compose.yml`; updated `services/README.md`,
+  `STRUCTURE.md`, `TESTBENCH.md`, `FEATURES_VERIFIED.md`. In
+  `services/stream/mediamtx.yml` `source` is now `udp+rtp://0.0.0.0:5600`:
+  MediaMTX 1.23 rejects an empty hostname. On the bench `stream_check.py`
+  reports the stream `ready` at 29.49 fps of 30 (1.7%); `mqtt_check.py` passes
+  17/0.
+- **`bench/requirements.txt`: PyAV `19.0.2 → 19.2.0`.** Остальные пины
+  (`pillow 13.0.0`, `pyserial 3.5`, `paramiko 5.1.0`) уже последние.
+  Virtualenv `output/bench/venv` обновлён; на стенде `api_check.py` — 181/0,
+  `stream_check.py` проходит.
+- **`bench/requirements.txt`: PyAV `19.0.2 → 19.2.0`.** The other pins
+  (`pillow 13.0.0`, `pyserial 3.5`, `paramiko 5.1.0`) are already latest. The
+  `output/bench/venv` virtualenv was updated; on the bench `api_check.py` passes
+  181/0 and `stream_check.py` passes.
+- **Уточнены метаданные пинов STM8/STM32 без переноса upstream.** В
+  `project/app/STM8_FIRMWARE.md` зафиксированы upstream `main` `2de0ef7`
+  (2.1.1) и локальное состояние 2.2.0/2.3.2 + загрузчик 1.1.0 (новее
+  upstream; направление — push через `tools/stm8_push.sh`, pull вслепую не
+  делать). В `project/app/STM32_FIRMWARE.md` и `project/app/oko-ec/README.md`
+  пин `41728dd` отнесён к вендоренным файлам `source/`, а полный subtree
+  `project/app/stm32_acpi-ec` отражает upstream `e780691` (C0, протокол v3) +
+  MIT `LICENSE`.
+- **Stale STM8/STM32 pin metadata corrected without pulling upstream.** In
+  `project/app/STM8_FIRMWARE.md` upstream `main` `2de0ef7` (2.1.1) and the
+  local 2.2.0/2.3.2 + bootloader 1.1.0 state are recorded (newer than
+  upstream; direction is push via `tools/stm8_push.sh`, no blind pull). In
+  `project/app/STM32_FIRMWARE.md` and `project/app/oko-ec/README.md` the
+  `41728dd` pin now refers to the vendored `source/` files, while the full
+  `project/app/stm32_acpi-ec` subtree reflects upstream `e780691` (C0,
+  protocol v3) plus MIT `LICENSE`.
 - **Стенд переведён в подсеть `192.168.99.0/24`.** DUT — `192.168.99.188`,
   UART/ESP32-мост — `192.168.99.189`, хост TFTP/NFS/MediaMTX/MQTT —
   `192.168.99.200`, шлюз — `192.168.99.254`, NFS-DUT — `192.168.99.150`.

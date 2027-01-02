@@ -8,7 +8,7 @@ Pro Max (RV1106G3) с автономной загрузкой из SPI NAND. З�
 
 | Поле | Значение |
 |---|---|
-| Дата обновления | `2027-01-01` |
+| Дата обновления | `2027-01-02` |
 | Ответственный | `<ФИО>` |
 | Статус | активен |
 | Назначение | сборка прошивки и прошивка SPI NAND для отладки IPC |
@@ -1629,7 +1629,7 @@ curl -s -u admin:oko-change-me 'http://127.0.0.1/api/record?enable=false'
 
 ### 2026-11-19: MQTT — события и телеметрия камеры (`services/mqtt`)
 
-Профиль `oko-mqtt` (`network_mode: host`): брокер `eclipse-mosquitto:2.0.20`
+Профиль `oko-mqtt` (`network_mode: host`): брокер `eclipse-mosquitto:2.0.23`
 на `1883` с обязательной аутентификацией и рекордер на `8092`, который
 складывает JSON в `output/srv/mqtt/recorder/` (`events/<дата>.jsonl`,
 `telemetry/<id>.json`, `status/<id>.json`, `messages.log.jsonl`, retention

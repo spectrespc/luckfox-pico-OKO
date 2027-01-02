@@ -7,7 +7,7 @@ CURRENT_DIR := $(shell pwd)
 M_OUT_DIR ?= ../out
 
 MODULE_NAME := amneziawg
-AMNEZIAWG_VERSION := 3.1.20260906
+AMNEZIAWG_VERSION := 3.1.20261113-02
 
 ifeq ($(ENABLE_AWG),y)
 	build_target := modules

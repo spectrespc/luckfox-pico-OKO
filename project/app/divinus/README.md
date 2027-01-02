@@ -51,6 +51,10 @@
   (`source/src/web_session.c`: токен 32 hex, idle 12 ч, absolute 24 ч,
   вытеснение 9-й сессии, удаление, `invalidate_all`, отказ при ошибке
   `/dev/urandom`).
+- `tests/log_file_test.c` — хостовый тест источников системного журнала
+  (`source/src/log_file.c`: whitelist `messages`/`messages.1…4`, отказ на
+  пути и обходы, ограничение числа строк 1…10000, диапазон последних строк
+  файла).
 - `source/src/analytics/` — OKO-модуль NPU-аналитики (`yolo.c`,
   `yolo_postprocess.c`, `models.c`).
 - `source/` — вендорские исходники без `.git`; `build.sh` и `remote.sh` upstream не
@@ -587,6 +591,11 @@ gcc -std=gnu99 -Wall -Wextra -O2 \
     project/app/divinus/tests/web_session_test.c \
     project/app/divinus/source/src/web_session.c \
     -lpthread -o /tmp/web_session_test && /tmp/web_session_test
+gcc -std=gnu99 -Wall -Wextra -O2 \
+    -Iproject/app/divinus/source/src \
+    project/app/divinus/tests/log_file_test.c \
+    project/app/divinus/source/src/log_file.c \
+    -o /tmp/log_file_test && /tmp/log_file_test
 ```
 
 ## OKO: WebUI и API по идеям `OpenIPC/majestic-webui` (2027-01-01)
@@ -622,7 +631,7 @@ gcc -std=gnu99 -Wall -Wextra -O2 \
   окно ожидания первого кадра 12 с (продлевается по `loadedmetadata`), бейдж
   источника показывает `· авто`.
 - Прочее: карточка «Системный журнал» в «Системе» (`GET /api/log` — inline
-  tail `/var/log/messages` до 256 КиБ, обновление/пауза/фильтр/скачать,
+  tail `/var/log/messages` до 2000 строк, обновление/пауза/фильтр/скачать,
   различает отсутствие файла и пустой журнал); постоянный баннер обновления ПО
   на время прошивки и ожидания возврата (неудачный опрос не считается
   ошибкой); предупреждение о пустом DNS для статического IP/Wi-Fi в EN/RU;
@@ -670,6 +679,24 @@ WebUI переведён с постоянного HTTP Basic на сессио�
 сессию и возвращает фабричный пароль; `/api/cmd?restart` с cookie сбрасывает
 сессии и лимит ошибок; браузерный `ui_check` входит через форму, видит пустой
 `document.cookie` (HttpOnly) и выходит на `/login`.
+
+## OKO: постоянные syslog-файлы в карточке логов (2027-01-01)
+
+Идея `OpenIPC/majestic-webui` `60679dc5` перенесена без CGI/WebSocket:
+- `source/src/log_file.c/.h`: фиксированный whitelist пяти имён
+  (`/var/log/messages` и ротации `.1`…`.4`), ограничение `lines` в 1…10000
+  (по умолчанию 2000) и поиск диапазона последних строк без чтения всего
+  файла; имя из запроса никогда не превращается в путь.
+- `server.c`: `GET /api/log?list=1` отдаёт JSON `{"sources":[...]}` только
+  для реально существующих файлов; `GET /api/log?file=<имя>&lines=<N>` отдаёт
+  последние N строк (read-only, `Cache-Control: no-store`), `download=1`
+  переключает на attachment. Без параметров поведение прежнее — inline
+  `/var/log/messages`. `/api/cmd?log` оставлен для прямой выгрузки.
+- `res/index.html`: селектор источника в карточке «Системный журнал»;
+  ротированные файлы читаются только по выбору/Refresh (пока выбран
+  `messages`, работает прежний автоопрос каждые 5 с), кнопка Download для
+  снимка ведёт на `/api/log?...&download=1`. Записи в файлы нет.
+- Хостовый тест: `tests/log_file_test.c`.
 
 ## Портированные исправления upstream (2026-12-31)
 

@@ -91,14 +91,17 @@ docker compose -f services/stream/docker-compose.yml logs -f
 docker compose -f services/stream/docker-compose.yml down
 ```
 
-- Образ закреплён: `bluenviron/mediamtx:1.21.3-ffmpeg`. Вариант `-ffmpeg` нужен,
+- Образ закреплён: `bluenviron/mediamtx:1.23.0-ffmpeg`. Вариант `-ffmpeg` нужен,
   потому что на хосте нет `ffprobe`/`ffmpeg`, а контейнер используется и как
   инструмент анализа (`docker exec oko-mediamtx ffprobe ...`).
 - Сеть `host`: камера шлёт RTP на `192.168.99.200:5600`, читатели идут на
   `8554` (RTSP), `8888` (HLS), `8889` (WebRTC). Control API — только
   `127.0.0.1:9997`.
-- Путь `cam` описан в `services/stream/mediamtx.yml`: `source: udp+rtp://:5600`
-  и `rtpSDP` с `H265/90000`, потому что divinus отправляет «сырой» RTP без SDP.
+- Путь `cam` описан в `services/stream/mediamtx.yml`:
+  `source: udp+rtp://0.0.0.0:5600` и `rtpSDP` с `H265/90000`, потому что
+  divinus отправляет «сырой» RTP без SDP. В MediaMTX 1.23 пустой hostname
+  (`udp+rtp://:5600`) больше не принимается (`'source': hostname is empty`),
+  поэтому адрес задан явно.
 - Аутентификация — стоковая: пользователь `any` имеет `publish/read/playback`,
   `api/metrics/pprof` ограничены localhost. Это допустимо только для
   лабораторного стенда: RTSP отдаётся без пароля.
@@ -196,7 +199,7 @@ curl -fsS 'http://127.0.0.1:8090/api/heartbeats?limit=20&expected_s=60' | head
 
 Профиль `oko-mqtt` поднимает два контейнера с `network_mode: host`:
 
-- `oko-mqtt-broker` — `eclipse-mosquitto:2.0.20` на **1883** с обязательной
+- `oko-mqtt-broker` — `eclipse-mosquitto:2.0.23` на **1883** с обязательной
   аутентификацией. Пароли задаются переменными окружения, в git попадают
   только стендовые дефолты: устройство `oko`/`oko`, рекордер `oko-rec`/`oko-rec`
   (`OKO_MQTT_USER`, `OKO_MQTT_PASS`, `OKO_MQTT_REC_USER`, `OKO_MQTT_REC_PASS`).

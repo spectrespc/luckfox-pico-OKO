@@ -36,15 +36,21 @@ ACPI-EC, CH3 — RV1106 + STM8**. Канал выбирается `--ina-channel
 | Поле | Значение |
 |---|---|
 | Upstream | `https://github.com/spectrespc/stm32_acpi-ec` |
-| Закоммиченный коммит | `41728ddaf6936d49a5fb65676ca5203dd631b4f6` |
+| Пин вендоренных файлов (`source/`) | `41728ddaf6936d49a5fb65676ca5203dd631b4f6` |
+| Upstream `main` (сверка 2027-01-01) | `e780691fca2c1310714d777a66bfe396528b031c` |
 | Дата вендоринга | `2026-11-04` |
-| Лицензия | файла `LICENSE` в upstream нет; источник — репозиторий владельца проекта |
+| Лицензия | MIT (`project/app/stm32_acpi-ec/LICENSE`); на момент вендоринга файла `LICENSE` в upstream не было |
 | Каталог исходников | `source/` |
 
 Вендорены только файлы хостового инструмента
 `tools/bootloader_tool/{main.c,crc_host.c,crc_host.h,i2c_transport.c,i2c_transport.h}`
-(пин протокола — `docs/protocol.md`, v2). Остальной репозиторий STM32 (прошивка,
-HAL, сборка) не копируется.
+(пин `41728dd` относился именно к этим файлам и протоколу v2 в
+`docs/protocol.md`). Полный репозиторий STM32 лежит в
+`project/app/stm32_acpi-ec/` как git subtree и уже содержит более новый
+upstream `main` (`e780691`: порт STM32C0 и протокол v3 с
+`GET_POWER`/`SET_POWER`); повторно копировать upstream в `source/` не нужно.
+Upstream заново не тянется, пока локальные правки хостового инструмента
+(раздел «Правила обновления») не сверены с `e780691`.
 
 ## Состав пакета
 

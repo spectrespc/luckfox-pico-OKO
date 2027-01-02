@@ -11,6 +11,8 @@ ACPI-EC, импортированный как **git subtree**:
 | Ветка | `main` |
 | Импортированный коммит | `41728ddaf6936d49a5fb65676ca5203dd631b4f6` |
 | Дата импорта | `2026-11-06` |
+| Upstream `main` (сверка 2027-01-01) | `e780691fca2c1310714d777a66bfe396528b031c` (C0, протокол v3) |
+| Локальное состояние | `e780691` плюс `LICENSE` (MIT) |
 | Способ | `git subtree`, история upstream сохранена |
 
 Здесь лежат загрузчик (`boot/`), приложение (`app/`), HAL (`hal/`), общие
@@ -119,6 +121,8 @@ imported as a **git subtree**:
 | Branch | `main` |
 | Imported commit | `41728ddaf6936d49a5fb65676ca5203dd631b4f6` |
 | Import date | `2026-11-06` |
+| Upstream `main` (checked 2027-01-01) | `e780691fca2c1310714d777a66bfe396528b031c` (C0, protocol v3) |
+| Local state | `e780691` plus `LICENSE` (MIT) |
 | Method | `git subtree`; upstream history is preserved |
 
 It contains the bootloader (`boot/`), application (`app/`), HAL (`hal/`),

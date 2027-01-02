@@ -24,7 +24,7 @@ AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка)
 |---|---|
 | `config/` | Извлечённые дефконфиги для быстрой настройки: `buildroot_defconfig`, `kernel_defconfig`, `dts_config`. |
 | `bench/` | Утилиты тестового стенда: консоль по UART (telnet-мост ESP32 или `/dev/ttyACM*`, `uart.py`/`serial_exec.py`) и SSH-команды (`dut.py`), netboot через TFTP/NFS (`netboot.py`), прошивка SPI NAND по TFTP (`tftp_flash.py`, режим по умолчанию; раскладка читается из `output/image/.env.txt`, компоненты `idblock/uboot/env` доступны явно, перед записью idblock делается SSH-бэкап `/dev/mtdblock1` в `output/bench/backup/`, `--power-cycle` — холодный цикл питания через мост с перехватом U-Boot), питание DUT через ESP32-мост (`power.py`: `off`/`on`/`cycle`/`reset`, `recover_dut.py` — аварийное восстановление после зависшего `[sleep]`), переключение NAND/NFS через env U-Boot (`nfs_env.py`), проверка OSD по RTSP (`osd_check.py`), сквозная проверка UDP/RTP-раздачи через MediaMTX (`stream_check.py`), сквозная проверка событий и роликов (`event_check.py`), их soak (`clip_soak.py`), heartbeat сна (`heartbeat_check.py`), сквозная проверка MQTT (`mqtt_check.py`), матрица HTTP API (`api_check.py`), WebUI в headless Chromium (`ui_check.py`), проверка mDNS сырым UDP-запросом (`mdns_check.py`), soak 2BPP-рамок с контролем fd/RSS/счётчиков ядра (`rgn_boxes_check.py`), AF-метрика и CSV (`focus_check.py`), версии/прошивка контроллеров (`firmware_check.py`), выкатка бинарника в `/oem` (`deploy_divinus.py`), бюджет старта `divinus` по меткам `/dev/kmsg` и проба вендорского `fastboot_client` (`boot_probe.py`, артефакты `output/bench/boot/`), геометрия ePTZ и совмещение рамок/OSD на 0/90/180/270 (`geometry_check.py`), ночная точность YOLO по матрице `{vpss3, vi0} × {AIISP off, on}` (`yolo_night.py`), VPN WireGuard/AmneziaWG/OpenVPN (`vpn_check.py`), кадентность AOV-цикла по read-only монитору UART (`aov_cadence.py`), soak шины I2C3/STM32 EC (`ec_bus_soak.py`), 20-минутный soak двух аплинков (`uplink_soak.py`), venv. В сборке прошивки не участвует. |
-| `services/` | Docker-сервисы стенда. `services/docker-compose.yml` — контейнер `oko-services`: TFTP (`output/image`), NFS-экспорт `output/srv/nfs/rootfs`, неактивные шаблоны WireGuard/AmneziaWG/OpenVPN (`conf/`), запуск — `tools/native/setup_netboot.sh`. `services/stream/` — отдельный профиль `oko-mediamtx` (MediaMTX, host-сеть): принимает RTP камеры на `5600/udp` и отдаёт RTSP/HLS/WebRTC; `services/events/` — профиль `oko-events` (FastAPI + ffmpeg, порт 8090): принимает JPEG-пачки и fMP4-ролики событий, хранит их в `output/srv/events`, транскодирует H.265 → H.264 для браузера; `services/mqtt/` — профиль `oko-mqtt` (mosquitto 2.0.20 на 1883 + рекордер на FastAPI/paho, порт 8092): брокер с паролями из env и ACL, JSON-архив событий/телеметрии в `output/srv/mqtt`; `services/converter/` — профиль `oko-converter` (FastAPI + rknn-toolkit2 2.5.0, порт 8091): принимает ONNX 640×384 и калибровочные JPEG, конвертирует в `.rknn` для rv1106, задачи и логи — в `output/srv/converter`. В сборке прошивки не участвуют. |
+| `services/` | Docker-сервисы стенда. `services/docker-compose.yml` — контейнер `oko-services`: TFTP (`output/image`), NFS-экспорт `output/srv/nfs/rootfs`, неактивные шаблоны WireGuard/AmneziaWG/OpenVPN (`conf/`), запуск — `tools/native/setup_netboot.sh`. `services/stream/` — отдельный профиль `oko-mediamtx` (MediaMTX, host-сеть): принимает RTP камеры на `5600/udp` и отдаёт RTSP/HLS/WebRTC; `services/events/` — профиль `oko-events` (FastAPI + ffmpeg, порт 8090): принимает JPEG-пачки и fMP4-ролики событий, хранит их в `output/srv/events`, транскодирует H.265 → H.264 для браузера; `services/mqtt/` — профиль `oko-mqtt` (mosquitto 2.0.23 на 1883 + рекордер на FastAPI/paho, порт 8092): брокер с паролями из env и ACL, JSON-архив событий/телеметрии в `output/srv/mqtt`; `services/converter/` — профиль `oko-converter` (FastAPI + rknn-toolkit2 2.5.0, порт 8091): принимает ONNX 640×384 и калибровочные JPEG, конвертирует в `.rknn` для rv1106, задачи и логи — в `output/srv/converter`. В сборке прошивки не участвуют. |
 | `research/` | Архив внешних исследований: заметки о переносимости upstream-кода и минимальные read-only снимки upstream-файлов с провенансом. В сборке прошивки не участвует. |
 | `media/` | Медиастек Rockchip: кодеки, 2D-ускорение, ISP, NPU, медиафреймворк и примеры. |
 | `project/` | Скрипты сборки, конфигурации плат и прикладные приложения. Основная точка входа сборки. |
@@ -124,7 +124,7 @@ AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка)
   `tools/stm8_pull.sh` (`app/STM8_FIRMWARE.md`).
 - `app/oko-flash/` — диспетчер прошивки контроллеров (`oko-flash`): STM32 →
   `oko-ec flash`, STM8 → `oko-motor flash`; вызывается воркером `divinus`.
-- `app/vpn-tools/` — вендорские `wg` (`wireguard-tools` 1.0.20210914) и `awg`
+- `app/vpn-tools/` — вендорские `wg` (`wireguard-tools` 1.0.20260223) и `awg`
   (`amneziawg-tools` 3.1.20260812, коммит `ee0f0a9a`) из `vendor/*/src`;
   собираются app-тулчейном и кладутся в `/oem/usr/bin`. `wg-quick`/`awg-quick`
   и хуки не устанавливаются: конфигурацию применяет `/usr/bin/oko-vpn`.
@@ -213,7 +213,7 @@ AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка)
 - `source/buildroot` — распакованное дерево Buildroot (корневая файловая
   система); в git не хранится.
 - `tools/board/buildroot` — вендорская обвязка Buildroot: tarball
-  `buildroot-2026.08.1.tar.gz` (sha256 в `make_tarball.sh`),
+  `buildroot-2026.08.3.tar.gz` (sha256 в `make_tarball.sh`),
   `luckfox_pico_defconfig`, `luckfox_pico_w_defconfig`, `busybox.config`,
   `busybox_patch/` и патч-серия `patches-2026.08/` (gnutls, libv4l, dbus,
   bluez5_utils), подключаемая через `BR2_GLOBAL_PATCH_DIR`.
@@ -231,7 +231,7 @@ AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка)
   В `drv_ko/wifi/rtl8821cu/` — USB-драйвер RTL8821CU/RTL8811CU
   (morrownr `8821cu-20210916`, GPL-2.0), собирается в `8821cu.ko`.
 - `drv_ko/amneziawg` — out-of-tree модуль `amneziawg.ko` (вендорский слепок
-  `amneziawg-linux-kernel-module` @ `v3.1.20260906`, без правок); собирается
+  `amneziawg-linux-kernel-module` @ `v3.1.20261113-02`, без правок); собирается
   при `RK_ENABLE_AWG=y`, грузится по требованию из `oko-vpn`, встроенный
   `CONFIG_WIREGUARD=y` остаётся. Версия и проверка — `README.md` каталога.
 - `drv_ko/insmod_ko.sh` — загрузка модулей ядра.
@@ -274,7 +274,7 @@ AOV — `...-SC230AI.mk` (256K idblock, продуктовая разметка)
 - `README.md` — назначение архива внешних исследований, правила оформления тем
   (разделы заметки, лимиты, провенанс, запрет сборочного участия) и индекс тем.
   В сборке прошивки папка не участвует.
-- `buildroot-2026-08/` — миграция rootfs на upstream Buildroot 2026.08.1:
+- `buildroot-2026-08/` — миграция rootfs на upstream Buildroot 2026.08.3 (ветка 2026.08):
   вендорская дельта, патчи под uClibc/gcc 8, версии пакетов (`inventory.md`).
 - `rockchip-npu-mainline/` — разбор mainline-драйвера NPU Rockchip
   `drivers/accel/rocket` (RK3588), его UAPI и применимости к RV1106.

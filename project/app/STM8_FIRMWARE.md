@@ -12,11 +12,18 @@
 | Ветка | `main` |
 | Импортированный коммит | `ef106e6513afaf15db71c2cbc57628a9dfb932c3` |
 | Дата импорта | `2026-11-06` |
+| Upstream `main` (сверка 2027-01-01) | `2de0ef7a2cd322a9363449fc43c2ade9ce479e71` (2.1.1) |
+| Локальное состояние | 2.2.0 (`BOARD=oko`) / 2.3.2 (`BOARD=test`), загрузчик 1.1.0 — новее upstream |
 | Способ | `git subtree`, история upstream сохранена |
 
 Перед импортом локальные изменения (загрузчик, `0x08 GET_STATE`,
 `oko-motor check/boot-reset`, тесты, документация и dual-mode `Makefile`)
-отправлены в upstream коммитом `ef106e6`.
+отправлены в upstream коммитом `ef106e6`. Локальное дерево новее и
+импортированного пина, и upstream `main`: коммиты 2.2.0/2.3.2 и загрузчика
+1.1.0 ещё не отправлены в upstream. Направление синхронизации — push через
+`tools/stm8_push.sh`; `tools/stm8_pull.sh` вслепую не запускать, потому что
+история upstream пересекается с переносом OKO-изменений (`aead2e0` — тот же
+коммит, что и `640ee296b` основного дерева OKO).
 
 ### Сборка
 
@@ -79,11 +86,18 @@ motors, I2C bootloader, `oko-motor`, tests and documentation), imported as a
 | Branch | `main` |
 | Imported commit | `ef106e6513afaf15db71c2cbc57628a9dfb932c3` |
 | Import date | `2026-11-06` |
+| Upstream `main` (checked 2027-01-01) | `2de0ef7a2cd322a9363449fc43c2ade9ce479e71` (2.1.1) |
+| Local state | 2.2.0 (`BOARD=oko`) / 2.3.2 (`BOARD=test`), bootloader 1.1.0 — newer than upstream |
 | Method | `git subtree`; upstream history is preserved |
 
 Before the import, the local changes (bootloader, `0x08 GET_STATE`,
 `oko-motor check/boot-reset`, tests, documentation and the dual-mode
-`Makefile`) were pushed upstream as commit `ef106e6`.
+`Makefile`) were pushed upstream as commit `ef106e6`. The local tree is newer
+than both the imported pin and upstream `main`: the 2.2.0/2.3.2 and bootloader
+1.1.0 commits have not been pushed upstream yet. Synchronization direction is
+push via `tools/stm8_push.sh`; do not run `tools/stm8_pull.sh` blindly because
+upstream history overlaps with the OKO changes transfer (`aead2e0` is the same
+commit as `640ee296b` in the main OKO tree).
 
 ### Build
 

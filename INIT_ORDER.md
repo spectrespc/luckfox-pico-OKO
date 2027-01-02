@@ -178,7 +178,7 @@ SPI NAND, если `sys_bootargs` не сохранён в env.
 
 ## 3. Инициализация busybox (inittab)
 
-Шаблон: `sysdrv/source/buildroot/buildroot-2026.08.1/package/busybox/inittab`.
+Шаблон: `sysdrv/source/buildroot/buildroot-2026.08.3/package/busybox/inittab`.
 Записи `::sysinit` выполняются по порядку:
 
 1. `mount -t proc proc /proc`
@@ -731,7 +731,7 @@ RTL8821CU/RTL8811CU (`0bda:c811` и родственные ID, `cfg80211` + `882
 | Конфигурация платы | `project/cfg/BoardConfig_IPC/BoardConfig-SPI_NAND-Buildroot-RV1106_Luckfox_Pico_Pro_Max-SC230AI.mk` |
 | Окружение сборки | `tools/native/setup_host.sh`, `tools/native/env.sh` |
 | U-Boot / ядро / cmdline | `project/build.sh` (генерация `S20linkmount`, `S21appinit`), `sysdrv/source/kernel/arch/arm/configs/rv1106-sc230ai.config` |
-| inittab | `sysdrv/source/buildroot/buildroot-2026.08.1/package/busybox/inittab` |
+| inittab | `sysdrv/source/buildroot/buildroot-2026.08.3/package/busybox/inittab` |
 | Init-скрипты (оверлей) | `project/cfg/BoardConfig_IPC/overlay/overlay-luckfox-buildroot-init/etc/init.d/` |
 | Загрузка модулей | `sysdrv/drv_ko/insmod_ko.sh` |
 | WiFi | `sysdrv/drv_ko/wifi/insmod_wifi.sh` |

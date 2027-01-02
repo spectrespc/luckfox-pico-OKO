@@ -3,15 +3,17 @@ From: OKO build <oko@localhost>
 Date: Sun, 8 Nov 2026 00:00:00 +0300
 Subject: [PATCH] build: do not build gnulib self-tests
 
-GnuTLS imports gnulib with --with-tests, so src/gl/tests is built even
-with --disable-tests. Those tests include <signal.h> before <pthread.h>
-and the vendor uClibc-ng headers (arm-rockchip830 toolchain) declare
-pthread_t in bits/sigthread.h before pthread.h defines it, which fails
-with:
+GnuTLS imports gnulib with tests (in 3.8.13 src/gl/tests was built even
+with --disable-tests; 3.8.14 guards it with ENABLE_TESTS, but Buildroot
+already passes --disable-tests). Those tests include <signal.h> before
+<pthread.h> and the vendor uClibc-ng headers (arm-rockchip830 toolchain)
+declare pthread_t in bits/sigthread.h before pthread.h defines it, which
+fails with:
 
   bits/sigthread.h: error: unknown type name 'pthread_t'
 
-The self-tests are not needed for the target rootfs; skip the subdir.
+The self-tests are not needed for the target rootfs; skip the subdir
+unconditionally.
 
 Signed-off-by: OKO build <oko@localhost>
 ---
@@ -21,22 +23,23 @@ Signed-off-by: OKO build <oko@localhost>
 
 --- a/src/gl/Makefile.am
 +++ b/src/gl/Makefile.am
-@@ -128,7 +128,7 @@
+@@ -131,9 +131,9 @@
  DISTCLEANFILES =
  MAINTAINERCLEANFILES =
  # No GNU Make output.
+ if ENABLE_TESTS
 -SUBDIRS += . tests
 +SUBDIRS += .
+ endif
  EXTRA_DIST += m4/gnulib-cache.m4
  
  AM_CPPFLAGS =
 --- a/src/gl/Makefile.in
 +++ b/src/gl/Makefile.in
-@@ -3974,7 +3974,7 @@
+@@ -4061,6 +4061,6 @@
  unistringtests_libunistring_LTLIBOBJS = @unistringtests_libunistring_LTLIBOBJS@
  AUTOMAKE_OPTIONS = 1.14 gnits subdir-objects
- # No GNU Make output.
--SUBDIRS = . tests
+-SUBDIRS = $(am__append_1)
 +SUBDIRS = .
  TESTS_ENVIRONMENT = 
  noinst_HEADERS = 

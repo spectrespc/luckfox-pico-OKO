@@ -28,7 +28,8 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
 что `72ba36fc` уже есть в локальном коде, было неточным. `OpenIPC/linux`
 `rockchip-rv1106` остался на `8170cfab`, `LuckfoxTECH/luckfox-pico` — на
 `9765a709`, а `OpenIPC/majestic-webui` `master` ушёл на два коммита
-(`60679dc5`, `3d4324f7`).
+(`60679dc5`, `3d4324f7`). Идея `60679dc5` (постоянные syslog-файлы в карточке
+логов) перенесена 2027-01-02 в `log_file.c/.h`, `/api/log` и WebUI без CGI.
 
 ## Выводы для OKO
 
@@ -91,6 +92,7 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
 | Предупреждение о пустом DNS | `www/a/network.js` (`3d4324f7`) | `res/index.html` `onApplyClick()` для network static и Wi-Fi `dhcp=off` | взято (EN/RU confirm-подсказка) |
 | Время записей по часам камеры («Two clocks») | `docs/live-player.md` §516, `www/a/recordings.js` (`3d4324f7`) | `server.c` `/api/recordings` `camera_time`; `res/index.html` таблица архива | взято (время камеры + title с временем браузера) |
 | Страница/карточка логов | `www/a/logs.js`, `www/cgi-bin/logs.cgi` (`3d4324f7`) | `server.c` `GET /api/log`; `res/index.html` карточка «Системный журнал» (обновить/пауза/фильтр/скачать) | взято (один файл `/var/log/messages`) |
+| Постоянные syslog-файлы в логах | `www/cgi-bin/j/logfile.cgi`, `www/a/logs.js`, `www/cgi-bin/logs.cgi` (`60679dc5`) | `source/src/log_file.c/.h`, `server.c` `/api/log` (`list=1`, `file=`, `lines=`, `download=1`), `res/index.html` селектор источника, `tests/log_file_test.c` | взято (2027-01-01: whitelist `messages`/`.1…4`, лимит строк 1…10000, read-only, без записи и без CGI) |
 | Постоянный статус хода обновления ПО | `www/a/update.js` (`3d4324f7`) | `res/index.html` `#update-banner` + `updateReconnect` | взято (баннер на время прошивки/reboot) |
 | Cookie-сессии/login/logout, POST-only мутации | `www/login.html`, `www/cgi-bin/*` (`3d4324f7`) | `source/src/web_session.c/.h`, `server.c` (`/login`, `/logout`), `res/index.html`, `tests/web_session_test.c`, `bench/api_check.py`/`ui_check.py` | взято в пакете C (2027-01-01): `/login` и `/logout` POST-only, сессии `oko_session` (HttpOnly, SameSite=Strict, idle 12 ч, absolute 24 ч, лимит 5 ошибок/60 с); остальные мутации сохраняют GET для совместимости |
 | Уведомления/доставка (text-only fallback, суточные счётчики) | `docs/notifications.md`, `www/a/update.js`-подход | уже есть `http_post.c`/`mqtt_post.c`/`record_clip.c` | отложено (низкий приоритет, сверять с `services/events`) |
@@ -168,7 +170,9 @@ upstream `OpenIPC/divinus` `master` на дату аудита — `72ba36fc` (4
   `/api/status`, `/api/record`, `/api/log`, `restart_required`),
   `res/index.html` (health/stale/логи/превью/баннер/DNS),
   `oko-sdcard`/`oko-wifi` — перенос идей majestic-webui;
-  `tests/sd_health_test.c` — хостовый тест `/proc/mounts` и вердиктов.
+  `tests/sd_health_test.c` — хостовый тест `/proc/mounts` и вердиктов;
+  `source/src/log_file.c/.h`, `/api/log?list=1|file=|lines=|download=1`,
+  `tests/log_file_test.c` — постоянные syslog-файлы (`60679dc5`).
 - `project/app/divinus/source/src/web_session.c/.h`, `server.c` (`/login`,
   `/logout`, `cookie_extract_session`, `send_login_page`, лимит ошибок),
   `res/index.html` (форма-редирект, кнопка «Выйти», 401→`/login`),

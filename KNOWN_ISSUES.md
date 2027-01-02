@@ -1017,11 +1017,11 @@
   `boot`-раздела. Статус: **ограничение образа**.
 
 - **KI-039. Версии модуля, `awg` и пира должны совпадать.**
-  В образе `amneziawg-linux-kernel-module` `v3.1.20260906` и `amneziawg-tools`
-  `v3.1.20260812`. Параметры v3.1 (`HeaderProtectionKey`, `I1…I5`,
-  `RandomTrailers`, `AdvancedSecurity`) с пиром 1.x не согласуются; handshake
-  молча не проходит. Обход: пир/сервер того же поколения 3.1; при
-  несовместимости откат модуля и `awg` на `v1.0.20260725`.
+  В образе `amneziawg-linux-kernel-module` `v3.1.20261113-02` и
+  `amneziawg-tools` `v3.1.20260812`. Параметры v3.1 (`HeaderProtectionKey`,
+  `I1…I5`, `RandomTrailers`, `AdvancedSecurity`) с пиром 1.x не согласуются;
+  handshake молча не проходит. Обход: пир/сервер того же поколения 3.1; при
+  несовместимости откат модуля на `v3.1.20260906`.
   Статус: **требование совместимости**.
 
 - **KI-040. Полный `update.img` стирает профили VPN.**
@@ -2295,11 +2295,11 @@ DDR re-init.
   limitation**.
 
 - **KI-039. Module, `awg` and peer versions must match.** The image ships
-  `amneziawg-linux-kernel-module` `v3.1.20260906` and `amneziawg-tools`
+  `amneziawg-linux-kernel-module` `v3.1.20261113-02` and `amneziawg-tools`
   `v3.1.20260812`. The v3.1 parameters (`HeaderProtectionKey`, `I1…I5`,
   `RandomTrailers`, `AdvancedSecurity`) do not interoperate with a 1.x peer and
   the handshake fails silently. Workaround: use a 3.1 peer/server; otherwise
-  downgrade the module and `awg` to `v1.0.20260725`. Status: **compatibility
+  downgrade the module to `v3.1.20260906`. Status: **compatibility
   requirement**.
 
 - **KI-040. A full `update.img` erases the VPN profiles.** Profiles and state

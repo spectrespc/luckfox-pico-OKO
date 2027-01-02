@@ -301,7 +301,7 @@ sudo ip link set wgpeer0 up
 Для `awg0` используется модуль из того же вендорного слепка, что и в прошивке:
 
 ```sh
-make -C sysdrv/drv_ko/amneziawg/src KERNELDIR=/lib/modules/$(uname -r)/build   WIREGUARD_VERSION=3.1.20260906
+make -C sysdrv/drv_ko/amneziawg/src KERNELDIR=/lib/modules/$(uname -r)/build   WIREGUARD_VERSION=3.1.20261113-02
 sudo insmod sysdrv/drv_ko/amneziawg/src/amneziawg.ko
 make -C project/app/vpn-tools/vendor/amneziawg-tools-3.1.20260812/src   PLATFORM=linux wg
 sudo install -m 755 project/app/vpn-tools/vendor/amneziawg-tools-3.1.20260812/src/wg   /usr/local/bin/awg
@@ -320,7 +320,8 @@ sudo ip link set awgpeer0 up
 ```
 
 Затем на DUT импортируется профиль (Network → VPN или API) и запускается
-`bench/run.sh vpn_check.py --peer-host 192.168.99.200 --profile output/bench/vpn/awg0.conf`.
+`bench/run.sh vpn_check.py --type wg --profile output/bench/vpn/wg0.conf` или
+`bench/run.sh vpn_check.py --type awg --peer-host 192.168.99.200 --profile output/bench/vpn/awg0.conf`.
 Для reboot-проверки автозапуска добавьте `--reboot`; профиль удаляется в конце,
 если не указан `--keep`. Артефакты: `output/bench/vpn/report.json`, `ssh.log`,
 `profile.conf`.

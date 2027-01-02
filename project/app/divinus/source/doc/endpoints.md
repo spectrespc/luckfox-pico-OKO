@@ -125,11 +125,22 @@ Calls various integrated commands.
 
 #### `/api/log` (OKO)
 
-`GET` only; returns the same tail of `/var/log/messages` (up to 256 KiB) inline
-as `text/plain; charset=utf-8` for the WebUI System log card. If the file is
-missing it answers `{"error":"unavailable","reason":"the system log is not
+`GET` only. Without parameters it returns the last 2000 lines of
+`/var/log/messages` inline as `text/plain; charset=utf-8` for the WebUI System
+log card. Query parameters:
+
+| Parameter | Meaning |
+|---|---|
+| `list=1` | JSON `{"sources":["messages",...]}` with the persistent syslog files that exist (`messages`, `messages.1`…`messages.4`) |
+| `file=<name>` | whitelisted name only (`messages`, `messages.1`…`messages.4`); anything else is `400`, a path is never accepted |
+| `lines=<N>` | tail line count clamped to 1…10000 (default 2000) |
+| `download=1` | send `Content-Disposition: attachment` instead of inline |
+
+The response is uncached (`Cache-Control: no-store`) and read-only. If the file
+is missing it answers `{"error":"unavailable","reason":"the system log is not
 available","hint":...}`; an existing empty file is an empty 200 response. The
-card's Download button uses the attachment `/api/cmd?log` endpoint.
+card's Download button uses `/api/cmd?log` for the default `messages` source
+and `/api/log?file=...&download=1` for rotated snapshots.
 
 #### `/api/cmd/import`
 

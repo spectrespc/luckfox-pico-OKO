@@ -41,7 +41,7 @@ webrtcLocalUDPAddress: :8189
 
 paths:
   cam:
-    source: udp+rtp://:5600
+    source: udp+rtp://0.0.0.0:5600
     # Chromium cannot decode H.265: WebRTC closes with "codecs not supported
     # by client" and HLS is offered as hvc1, which MSE rejects.  To watch the
     # stream in a browser, switch the camera to H.264 (`mp4.codec: H.264` in

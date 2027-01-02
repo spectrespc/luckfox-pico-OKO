@@ -5,14 +5,14 @@
 
 | Бинарь | Источник | Версия / коммит |
 |---|---|---|
-| `wg` | https://github.com/WireGuard/wireguard-tools | `v1.0.20210914`, `3ba6527130c502144e7388b900138bca6260f4e8` |
+| `wg` | https://github.com/WireGuard/wireguard-tools | `v1.0.20260223`, `49ce333da02056ae7b22ee2aeb6afe8aaed79b19` |
 | `awg` | https://github.com/amnezia-vpn/amneziawg-tools | `v3.1.20260812`, `ee0f0a9aa34ff0a0da4b3433b9512781cfe02843` |
 
-`amneziawg-tools` не имеет тега `v3.1.20260906` (последний релиз на момент
-сборки — `v3.1.20260812`, он же `master`). Инструменты этого тега уже знают
-все параметры v3.1 (`HeaderProtectionKey`, `I1…I5`, `RandomTrailers`,
-`AdvancedSecurity`, `ContentPaddingAddition`), поэтому совместимы с модулем
-`amneziawg-linux-kernel-module` `v3.1.20260906`.
+Последний релиз `amneziawg-tools` — `v3.1.20260812` (он же `master`).
+Инструменты этого тега знают все параметры v3.1 (`HeaderProtectionKey`,
+`I1…I5`, `RandomTrailers`, `AdvancedSecurity`, `ContentPaddingAddition`) и
+совместимы с модулем `amneziawg-linux-kernel-module` `v3.1.20261113-02`
+(проверено на стенде 2027-01-02, `bench/vpn_check.py --type awg` — 19/19).
 
 Исходники вендорены в `vendor/<name>/src` без `.git`; лицензия GPL-2.0
 сохранена в `vendor/<name>/COPYING`. Правок в код не вносилось.
@@ -55,6 +55,10 @@ readelf -h project/app/vpn-tools/out/usr/bin/awg | grep Machine
 # на DUT
 /oem/usr/bin/wg --version
 /oem/usr/bin/awg --version
+
+# сквозная проверка на стенде (профиль wg0/awg0 и пир на DUT или хосте)
+bench/run.sh vpn_check.py --type wg --profile output/bench/vpn/wg0.conf
+bench/run.sh vpn_check.py --type awg --profile output/bench/vpn/awg0.conf
 ```
 
 Оба бинаря статически не линкуются: им нужен `uClibc` из образа, как и

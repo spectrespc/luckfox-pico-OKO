@@ -1369,13 +1369,15 @@ Recorder (services/mqtt, port 8092):
 			<div class="card wide">
 				<h3><span data-i18n="system_log">System log</span></h3>
 				<div class="actions">
+					<select id="log_source" onchange="onLogSourceChange()" style="max-width:12em"></select>
 					<button type="button" class="btn" onclick="loadLog(true)" data-i18n="refresh">Refresh</button>
 					<button type="button" class="btn" id="log-pause-btn" onclick="toggleLogPause()" data-i18n="log_pause">Pause</button>
 					<input type="text" id="log_filter" oninput="renderLog()" placeholder="filter" style="max-width:16em">
 					<a class="btn" href="/api/cmd?log" id="log-download-btn" data-i18n="download">Download</a>
 				</div>
 				<div class="log" id="log_view"><div class="hint">–</div></div>
-				<p class="note" id="log_note" data-i18n="log_note">The tail of /var/log/messages (up to 256 KiB), refreshed every 5 seconds while System is open.</p>
+				<p class="note" id="log_note" data-i18n="log_note">The last 2000 lines of /var/log/messages, refreshed every 5 seconds while System is open.</p>
+				<p class="note" id="log_snapshot_note" data-i18n="log_snapshot_note" hidden>Rotated files (.1–.4) are read-only snapshots: Refresh reads the file again, it is not polled.</p>
 			</div>
 
 			<div class="card">
@@ -3023,8 +3025,10 @@ I18N.en.log_pause = "Pause";
 I18N.ru.log_pause = "Пауза";
 I18N.en.log_resume = "Resume";
 I18N.ru.log_resume = "Продолжить";
-I18N.en.log_note = "The tail of /var/log/messages (up to 256 KiB), refreshed every 5 seconds while System is open.";
-I18N.ru.log_note = "Хвост /var/log/messages (до 256 КиБ), обновляется каждые 5 секунд, пока открыт раздел «Система».";
+I18N.en.log_note = "The last 2000 lines of /var/log/messages, refreshed every 5 seconds while System is open.";
+I18N.ru.log_note = "Последние 2000 строк /var/log/messages, обновляется каждые 5 секунд, пока открыт раздел «Система».";
+I18N.en.log_snapshot_note = "Rotated files (.1–.4) are read-only snapshots: Refresh reads the file again, it is not polled.";
+I18N.ru.log_snapshot_note = "Ротированные файлы (.1–.4) — снимки только для чтения: «Обновить» перечитывает файл, автополлинга нет.";
 I18N.en.log_missing = "The system log is not available.";
 I18N.ru.log_missing = "Системный журнал недоступен.";
 I18N.en.log_empty = "The log is empty.";
@@ -4053,6 +4057,64 @@ function changePassword() {
 
 /* ============================ system log ============================ */
 var logPaused = false, logLoaded = false, logText = null, logError = '';
+var logSource = 'messages';
+
+function updateLogDownload() {
+	var a = $('log-download-btn');
+	if (a) a.href = logSource === 'messages' ? '/api/cmd?log' :
+		'/api/log?file=' + encodeURIComponent(logSource) + '&lines=10000&download=1';
+	var note = $('log_snapshot_note');
+	if (note) note.hidden = logSource === 'messages';
+}
+
+function logSourcesPopulate(list) {
+	var sel = $('log_source');
+	if (!sel || !list) return;
+	var have = false;
+	sel.innerHTML = '';
+	for (var i = 0; i < list.length; i++) {
+		var name = list[i];
+		if (typeof name !== 'string' || !/^messages(\.[1-4])?$/.test(name)) continue;
+		var opt = document.createElement('option');
+		opt.value = name;
+		opt.textContent = name;
+		sel.appendChild(opt);
+		if (name === logSource) have = true;
+	}
+	if (have) sel.value = logSource;
+	else if (sel.options.length) { sel.selectedIndex = 0; logSource = sel.value; }
+	updateLogDownload();
+}
+
+function loadLogSources() {
+	var req = new XMLHttpRequest();
+	req.open('GET', '/api/log?list=1');
+	req.onreadystatechange = function () {
+		if (req.readyState !== 4) return;
+		if (req.status === 401) { redirectToLogin(); return; }
+		var list = null;
+		if (req.status === 200) {
+			try {
+				var dec = JSON.parse(req.responseText);
+				if (dec && dec.sources instanceof Array) list = dec.sources;
+			} catch (e) {}
+		}
+		logSourcesPopulate(list);
+		updateLogDownload();
+		loadLog(true);
+	};
+	req.send(null);
+}
+
+function onLogSourceChange() {
+	var sel = $('log_source');
+	if (!sel) return;
+	logSource = sel.value || 'messages';
+	logText = null;
+	logError = '';
+	updateLogDownload();
+	loadLog(true);
+}
 
 function toggleLogPause() {
 	logPaused = !logPaused;
@@ -4064,7 +4126,8 @@ function toggleLogPause() {
 function loadLog(force) {
 	if (logPaused && !force) return;
 	var req = new XMLHttpRequest();
-	req.open('GET', '/api/log');
+	req.open('GET', logSource === 'messages' ? '/api/log' :
+		'/api/log?file=' + encodeURIComponent(logSource) + '&lines=2000');
 	req.onreadystatechange = function () {
 		if (req.readyState !== 4) return;
 		logLoaded = true;
@@ -4656,7 +4719,7 @@ function loadSection(name) {
 	if (name === 'streams') loadStreams();
 	if (name === 'events') loadModels();
 	if (name === 'network') vpnLoad();
-	if (name === 'system') { updateLoad(); loadLog(true); }
+	if (name === 'system') { updateLoad(); loadLogSources(); }
 	if (name === 'live') focusPoll();
 }
 
@@ -4685,7 +4748,7 @@ function showSection(name) {
 		apiRead('mdns');
 	} else if (name === 'system') {
 		updateLoad();
-		loadLog(true);
+		loadLogSources();
 	}
 	poll();
 	if (name === 'live') autoStartPreview();
@@ -4807,7 +4870,8 @@ function init() {
 	setInterval(every5s, 5000);
 	setInterval(poll, 2000);
 	setInterval(function () {
-		if (activeSec === 'system' && !logPaused) loadLog();
+		if (activeSec === 'system' && !logPaused && logSource === 'messages')
+			loadLog();
 	}, 5000);
 }
 

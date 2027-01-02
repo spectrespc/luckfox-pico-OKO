@@ -15,7 +15,7 @@ CC := $(RK_APP_CROSS)-gcc
 AR := $(RK_APP_CROSS)-ar
 STRIP := $(RK_APP_CROSS)-strip
 
-WG_SRC := $(CURRENT_DIR)/vendor/wireguard-tools-1.0.20210914/src
+WG_SRC := $(CURRENT_DIR)/vendor/wireguard-tools-1.0.20260223/src
 AWG_SRC := $(CURRENT_DIR)/vendor/amneziawg-tools-3.1.20260812/src
 
 # wg-quick is intentionally disabled: the OKO helper "oko-vpn" applies the

@@ -18,6 +18,7 @@
 #include "firmware_status.h"
 #include "gating.h"
 #include "http_post.h"
+#include "log_file.h"
 #include "ivs_events.h"
 #include "mqtt_post.h"
 #include "ntp.h"
@@ -849,6 +850,51 @@ static int send_stream_file(const int fd, const char *path, const char *mime,
     return 0;
 }
 
+/* Streams only the tail of a log file: the last `lines` lines. */
+static int send_stream_file_tail_lines(const int fd, const char *path,
+    const char *mime, const char *filename, bool attachment, int lines) {
+    struct stat st;
+    FILE *file = fopen(path, "rb");
+    long long offset = 0, length = 0;
+
+    if (!file || fstat(fileno(file), &st) || !S_ISREG(st.st_mode)) {
+        if (file) fclose(file);
+        send_http_error(fd, 404);
+        return -1;
+    }
+    if (!log_file_tail_seek(file, lines, &offset, &length) ||
+        fseek(file, (long)offset, SEEK_SET)) {
+        fclose(file);
+        send_http_error(fd, 404);
+        return -1;
+    }
+
+    char header[512];
+    int header_len = snprintf(header, sizeof(header),
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: %s\r\n"
+        "Content-Disposition: %s; filename=\"%s\"\r\n"
+        "Cache-Control: no-store\r\n"
+        "Content-Length: %lld\r\n"
+        "Connection: close\r\n\r\n",
+        mime, attachment ? "attachment" : "inline", filename, length);
+    send_to_fd(fd, header, header_len);
+
+    char buf[8192];
+    long long sent = 0;
+    while (sent < length) {
+        size_t want = sizeof(buf);
+        if ((long long)want > length - sent) want = (size_t)(length - sent);
+        size_t n = fread(buf, 1, want, file);
+        if (n == 0) break;
+        if (send_to_fd(fd, buf, (ssize_t)n) < 0) break;
+        sent += (long long)n;
+    }
+    fclose(file);
+    close_socket_fd(fd);
+    return 0;
+}
+
 static const char *mime_for_name(const char *name) {
     const char *ext = get_extension(name);
 
@@ -877,6 +923,41 @@ static bool valid_basename(const char *name) {
 
 /* NTP server: hostname, IPv4 or IPv6 literal; the shell never sees more
  * than these characters, which also keeps the generated config safe. */
+static int form_hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* Decodes an application/x-www-form-urlencoded field in place.  Unlike
+ * unescape_uri() it keeps CR/LF/TAB, which the multiline VPN profile text
+ * needs, while still dropping every other control character. */
+static void form_decode_multiline(char *value) {
+    char *src = value, *dst = value;
+
+    if (!value) return;
+    while (*src) {
+        unsigned char c = (unsigned char)*src;
+        if (c == '+') {
+            c = ' ';
+        } else if (c == '%') {
+            int hi = form_hex_value(src[1]);
+            int lo = hi < 0 ? -1 : form_hex_value(src[2]);
+            if (hi >= 0 && lo >= 0) {
+                c = (unsigned char)(hi * 16 + lo);
+                src += 2;
+            }
+        }
+        src++;
+        if (c != '\n' && c != '\r' && c != '\t' &&
+            (c < 0x20 || c == 0x7f))
+            continue;
+        *dst++ = (char)c;
+    }
+    *dst = '\0';
+}
+
 static bool valid_hostname(const char *value) {
     size_t len = value ? strlen(value) : 0;
 
@@ -2430,21 +2511,71 @@ void respond_request(http_request_t *req) {
     }
 
     /* OKO: inline syslog tail for the System log card.  GET /api/cmd?log stays
-     * the downloadable attachment variant. */
+     * the downloadable attachment variant.  The persistent syslog files
+     * (/var/log/messages and its rotations) are read-only sources selected by
+     * a whitelisted name; `list=1` reports which of them exist and `lines`
+     * bounds the tail. */
     if (EQUALS(req->uri, "/api/log")) {
         struct stat st;
+        char *wantFile = NULL, *wantLines = NULL;
+        int list = 0, download = 0;
+
         if (!EQUALS(req->method, "GET")) {
             send_http_error(req->clntFd, 405);
             return;
         }
-        if (stat("/var/log/messages", &st) || !S_ISREG(st.st_mode)) {
+        if (req->query) {
+            while (req->query) {
+                char *value = split(&req->query, "&");
+                if (!value || !*value) continue;
+                char *key = split(&value, "=");
+                if (!key || !*key) continue;
+                if (value) unescape_uri(value);
+                if (EQUALS(key, "file")) {
+                    wantFile = value ? value : "";
+                } else if (EQUALS(key, "lines")) {
+                    wantLines = value ? value : "";
+                } else if (EQUALS(key, "list")) {
+                    list = !value || EQUALS(value, "1");
+                } else if (EQUALS(key, "download")) {
+                    download = value && EQUALS(value, "1");
+                }
+            }
+        }
+
+        if (list) {
+            char body[256];
+            size_t len = (size_t)snprintf(body, sizeof(body),
+                "{\"sources\":[");
+            int first = 1;
+            for (int i = 0; i < LOG_FILE_SOURCE_COUNT; i++) {
+                const char *path = log_file_path(log_file_sources[i]);
+                if (!path || stat(path, &st) || !S_ISREG(st.st_mode)) continue;
+                len += (size_t)snprintf(body + len, sizeof(body) - len,
+                    "%s\"%s\"", first ? "" : ",", log_file_sources[i]);
+                first = 0;
+            }
+            len += (size_t)snprintf(body + len, sizeof(body) - len, "]}");
+            reply_json(req->clntFd, body, len);
+            return;
+        }
+
+        const char *name = wantFile ? wantFile : "messages";
+        const char *path = log_file_path(name);
+        if (!path) {
+            reply_bad_request(req->clntFd, "no such log file",
+                "file must be messages, messages.1 … messages.4");
+            return;
+        }
+        if (stat(path, &st) || !S_ISREG(st.st_mode)) {
             reply_error(req->clntFd, "unavailable",
                 "the system log is not available",
                 "syslogd writes /var/log/messages on this image");
             return;
         }
-        send_stream_file(req->clntFd, "/var/log/messages",
-            "text/plain; charset=utf-8", "divinus.log", false, 256 * 1024);
+        int lines = log_file_clamp_lines(wantLines);
+        send_stream_file_tail_lines(req->clntFd, path,
+            "text/plain; charset=utf-8", name, download != 0, lines);
         return;
     }
 
@@ -7041,8 +7172,8 @@ void respond_request(http_request_t *req) {
                         if (!value || !*value) continue;
                         key = split(&value, "=");
                         if (!key || !*key || !value) continue;
-                        unescape_uri(value);
                         if (EQUALS(key, "text")) {
+                            form_decode_multiline(value);
                             if (strlen(value) > VPN_CONF_MAX_BYTES) {
                                 reply_bad_request(req->clntFd,
                                     "the configuration is larger than 8 KiB",
@@ -7051,12 +7182,15 @@ void respond_request(http_request_t *req) {
                             }
                             snprintf(text, sizeof(text), "%s", value);
                             text_len = strlen(text);
-                        } else if (EQUALS(key, "type")) {
-                            snprintf(hint, sizeof(hint), "%s", value);
-                        } else if (EQUALS(key, "user")) {
-                            snprintf(user, sizeof(user), "%s", value);
-                        } else if (EQUALS(key, "pass")) {
-                            snprintf(pass, sizeof(pass), "%s", value);
+                        } else {
+                            unescape_uri(value);
+                            if (EQUALS(key, "type")) {
+                                snprintf(hint, sizeof(hint), "%s", value);
+                            } else if (EQUALS(key, "user")) {
+                                snprintf(user, sizeof(user), "%s", value);
+                            } else if (EQUALS(key, "pass")) {
+                                snprintf(pass, sizeof(pass), "%s", value);
+                            }
                         }
                     }
                 }
